@@ -192,3 +192,44 @@ def test_render_health_plist_resolves_uv_without_changing_daily_command(
     assert "<string>knowledge-check</string>" in health_plist
     assert "<string>daily</string>" in daily_plist
     assert "knowledge-check" not in daily_plist
+
+
+def test_render_health_plist_prepares_only_safe_log_directory(
+    tmp_path: Path, capsys: CaptureFixture[str]
+) -> None:
+    vault = tmp_path / "fresh-vault"
+
+    exit_code = main(
+        ["render-health-plist", "--vault", str(vault), "--uv", "/opt/homebrew/bin/uv"]
+    )
+
+    assert exit_code == 0
+    assert (vault / ".obsidian-ingest" / "logs").is_dir()
+    assert list(vault.rglob("*.md")) == []
+    assert not (vault / ".obsidian-ingest" / "state.sqlite3").exists()
+    _ = capsys.readouterr()
+
+
+def test_render_health_plist_rejects_state_directory_symlink(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    external = tmp_path / "external"
+    external.mkdir()
+    vault.mkdir()
+    (vault / ".obsidian-ingest").symlink_to(external, target_is_directory=True)
+
+    with pytest.raises(SystemExit):
+        main(["render-health-plist", "--vault", str(vault), "--uv", "/opt/homebrew/bin/uv"])
+
+    assert not (external / "logs").exists()
+
+
+def test_daily_plist_renderer_keeps_the_vault_untouched(
+    tmp_path: Path, capsys: CaptureFixture[str]
+) -> None:
+    vault = tmp_path / "daily-vault"
+
+    exit_code = main(["render-plist", "--vault", str(vault), "--uv", "/opt/homebrew/bin/uv"])
+
+    assert exit_code == 0
+    assert not vault.exists()
+    assert "<string>daily</string>" in capsys.readouterr().out

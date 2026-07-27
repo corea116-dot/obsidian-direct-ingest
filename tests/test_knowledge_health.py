@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
+import obsidian_ingest.knowledge_candidates as candidate_scan
+from obsidian_ingest.index_models import KnowledgeCandidate, KnowledgeHealthResult
 from obsidian_ingest.indexing import sync_index
-from obsidian_ingest.knowledge_health import check_knowledge_health
+from obsidian_ingest.knowledge_health import check_knowledge_health, knowledge_health_payload
 from tests.helpers import config_for
 
 NOW = datetime(2026, 7, 27, 12, tzinfo=UTC)
@@ -204,3 +206,121 @@ def test_read_only_connection_cannot_write(tmp_path: Path) -> None:
     # Then
     assert result.status == "ok"
     assert query_only == (1,)
+
+
+def test_special_uri_characters_open_only_the_intended_snapshot(tmp_path: Path) -> None:
+    vault = _indexed_vault(tmp_path / "vault ?#% 경로", {"자료/a.md": _note("특수 경로")})
+    parent = vault.parent
+    before = tuple(sorted(path.name for path in parent.iterdir()))
+
+    result = check_knowledge_health(vault, NOW)
+
+    assert result.status == "ok"
+    assert tuple(sorted(path.name for path in parent.iterdir())) == before
+
+
+@pytest.mark.parametrize("link_kind", ["state", "database"])
+def test_external_index_symlinks_are_rejected_without_disclosure(
+    tmp_path: Path, link_kind: str
+) -> None:
+    external = _indexed_vault(tmp_path / "external", {"자료/secret.md": _note("비밀")})
+    vault = tmp_path / "local" / "vault"
+    vault.mkdir(parents=True)
+    state = vault / ".obsidian-ingest"
+    if link_kind == "state":
+        state.symlink_to(external / ".obsidian-ingest", target_is_directory=True)
+    else:
+        state.mkdir()
+        (state / "state.sqlite3").symlink_to(external / ".obsidian-ingest" / "state.sqlite3")
+    before = tuple(sorted(path.name for path in (external / ".obsidian-ingest").iterdir()))
+
+    result = check_knowledge_health(vault, NOW)
+
+    assert result.status == "index-unavailable"
+    assert result.candidates == ()
+    assert tuple(sorted(path.name for path in (external / ".obsidian-ingest").iterdir())) == before
+
+
+def test_wal_snapshot_is_rejected_without_directory_side_effects(tmp_path: Path) -> None:
+    vault = _indexed_vault(tmp_path, {"자료/a.md": _note("WAL")})
+    database = vault / ".obsidian-ingest" / "state.sqlite3"
+    writer = sqlite3.connect(database)
+    writer.execute("PRAGMA journal_mode = WAL")
+    writer.execute("UPDATE index_state SET value = value WHERE key = 'schema_version'")
+    writer.commit()
+    before = tuple(sorted(path.name for path in database.parent.iterdir()))
+
+    result = check_knowledge_health(vault, NOW)
+    after = tuple(sorted(path.name for path in database.parent.iterdir()))
+    writer.close()
+
+    assert result.status == "index-unavailable"
+    assert after == before
+
+
+@pytest.mark.parametrize("timestamp", ["2026-07-27T12:00:00", "not-a-timestamp"])
+def test_naive_or_invalid_sync_timestamp_is_stale(tmp_path: Path, timestamp: str) -> None:
+    vault = _indexed_vault(tmp_path, {"자료/a.md": _note("시간")})
+    with sqlite3.connect(vault / ".obsidian-ingest" / "state.sqlite3") as connection:
+        connection.execute(
+            "UPDATE index_state SET value=? WHERE key='last_successful_sync_at'", (timestamp,)
+        )
+
+    result = check_knowledge_health(vault, NOW)
+
+    assert result.status == "index-stale"
+
+
+def test_uppercase_markdown_suffix_resolves_internal_link(tmp_path: Path) -> None:
+    vault = _indexed_vault(
+        tmp_path,
+        {
+            "자료/source.md": _note("Source", body="[[Target.MD]]"),
+            "자료/target.md": _note("Target", body="[[Source]]"),
+        },
+    )
+
+    result = check_knowledge_health(vault, NOW)
+
+    assert not any(item.kind == "broken-link" for item in result.candidates)
+
+
+def test_large_overlap_counts_exactly_without_materializing_candidates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    count = 1_500
+    notes = {
+        f"자료/{index:04}.md": _note(
+            f"N{index:04}", body=f"[[N{(index + 1) % count:04}]]"
+        )
+        for index in range(count)
+    }
+    vault = _indexed_vault(tmp_path, notes)
+    original = KnowledgeCandidate
+    constructed = 0
+
+    def bounded_candidate(
+        severity: int, kind: str, path: str, related_paths: tuple[str, ...], detail: str
+    ) -> KnowledgeCandidate:
+        nonlocal constructed
+        constructed += 1
+        assert constructed <= 10
+        return original(severity, kind, path, related_paths, detail)
+
+    monkeypatch.setattr(candidate_scan, "KnowledgeCandidate", bounded_candidate)
+    result = check_knowledge_health(vault, NOW)
+
+    assert result.candidate_count == 1_124_250
+    assert result.returned_count == constructed == 10
+
+
+def test_payload_bounds_candidate_detail_and_related_paths() -> None:
+    candidate = KnowledgeCandidate(2, "duplicate-title", "a.md", tuple("x" * 400 for _ in range(20)), "d" * 1_000)
+    result = KnowledgeHealthResult("ok", 0, 0, 1, 1, False, (candidate,))
+
+    payload = knowledge_health_payload(result)
+    bounded = payload["candidates"][0]
+
+    assert len(bounded["detail"]) <= 160
+    assert len(bounded["related_paths"]) <= 3
+    assert all(len(path) <= 240 for path in bounded["related_paths"])

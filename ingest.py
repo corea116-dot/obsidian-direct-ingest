@@ -13,11 +13,11 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from obsidian_ingest import launch_agent
 from obsidian_ingest.codex import CodexClassifier, CodexConfig
 from obsidian_ingest.index_models import IndexCheckResult, IndexSyncResult
 from obsidian_ingest.indexing import check_index, rebuild_index, sync_index
 from obsidian_ingest.knowledge_health import check_knowledge_health, knowledge_health_payload
-from obsidian_ingest.launch_agent import render_health_launch_agent, render_launch_agent
 from obsidian_ingest.models import IngestConfig, ProcessOutcome
 from obsidian_ingest.pipeline import cleanup_expired, process_stable_sources
 from obsidian_ingest.search import retrieve_notes, routing_search, search_notes
@@ -36,8 +36,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--vault", type=Path, required=True)
         command.add_argument("--codex-bin", type=Path, default=DEFAULT_CODEX)
         command.add_argument("--cleanup-expired", action="store_true")
-    sync = subparsers.add_parser("sync-index")
-    sync.add_argument("--vault", type=Path, required=True)
+    (sync := subparsers.add_parser("sync-index")).add_argument("--vault", type=Path, required=True)
     sync.add_argument("--path", type=Path)
     search = subparsers.add_parser("search")
     search.add_argument("--vault", type=Path, required=True)
@@ -49,11 +48,9 @@ def _parser() -> argparse.ArgumentParser:
     retrieve.add_argument("--note-id", type=int, action="append", required=True)
     retrieve.add_argument("--used-chars", type=int, default=0)
     retrieve.add_argument("query")
-    check = subparsers.add_parser("index-check")
-    check.add_argument("--vault", type=Path, required=True)
+    (check := subparsers.add_parser("index-check")).add_argument("--vault", type=Path, required=True)
     check.add_argument("--full", action="store_true")
-    rebuild = subparsers.add_parser("index-rebuild")
-    rebuild.add_argument("--vault", type=Path, required=True)
+    subparsers.add_parser("index-rebuild").add_argument("--vault", type=Path, required=True)
     subparsers.add_parser("knowledge-check").add_argument("--vault", type=Path, required=True)
     cleanup = subparsers.add_parser("cleanup")
     cleanup.add_argument("--vault", type=Path, required=True)
@@ -236,8 +233,14 @@ def _render_plist(arguments: argparse.Namespace) -> int:
         if resolved is None:
             raise SystemExit("uv 실행 파일을 찾을 수 없습니다. --uv에 절대 경로를 지정하세요.")
         uv = Path(resolved)
-    renderer = render_health_launch_agent if arguments.command == "render-health-plist" else render_launch_agent
-    print(renderer(script, arguments.vault.resolve(), script.parent, uv, arguments.home))
+    vault = arguments.vault.resolve()
+    if arguments.command == "render-health-plist":
+        try:
+            launch_agent.prepare_health_log_directory(vault)
+        except launch_agent.HealthLogPathError:
+            raise SystemExit("health log directory is unsafe") from None
+    renderer = launch_agent.render_health_launch_agent if arguments.command == "render-health-plist" else launch_agent.render_launch_agent
+    print(renderer(script, vault, script.parent, uv, arguments.home))
     return 0
 
 

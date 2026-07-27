@@ -89,6 +89,7 @@ uv run --script ingest.py render-plist --vault "/absolute/path/to/your/ObsidianV
 출력 파일에는 사용자의 절대 경로가 들어가므로 저장소에 커밋하지 마세요. LaunchAgent 등록은 사용자의 macOS 환경을 바꾸는 작업이므로 자동 설치하지 않습니다.
 
 매월 1일 21:15에 같은 읽기 전용 건강 점검만 실행하는 별도 plist는 다음처럼 출력합니다. 기존 일일 21:00 `daily` 작업의 라벨·명령·로그는 변경하지 않습니다.
+이 명령은 새 볼트에서도 LaunchAgent 로그가 열리도록 `.obsidian-ingest/logs/` 디렉터리만 준비하며, Markdown이나 SQLite 색인은 만들거나 수정하지 않습니다.
 
 ```bash
 uv run --script ingest.py render-health-plist --vault "/absolute/path/to/your/ObsidianVault" > local.obsidian-direct-ingest.health.plist
