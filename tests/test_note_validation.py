@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+from obsidian_ingest.note_validation import validate_text
+from tests.helpers import VALID_AI_NOTE
+
+VALID_GENERAL_NOTE = """\
+---
+type: knowledge-resource
+domain: development
+resource_type: know-how
+keywords: ["배포", "deployment", "검증", "checklist"]
+use_when: ["배포 전 점검이 필요할 때"]
+capabilities: ["배포 전 누락 항목을 확인한다"]
+tools: ["해당 없음"]
+source_type: experience
+source_verification: verified
+content_coverage: [text]
+status: adopted
+url:
+---
+
+# 배포 전 체크리스트로 누락 방지
+
+## 지식 검색 카드
+
+- **한 줄 결론:** 배포 전 필수 항목을 빠짐없이 확인한다.
+- **사용 시점:** 운영 배포 직전
+- **사용하지 않을 시점:** 로컬 실험 단계
+- **할 수 있는 일:** 배포 누락 방지
+- **입력 → 출력:** 변경 사항 → 점검 결과
+- **관련 프로젝트:** 공통
+- **필수·권장 도구:** 해당 없음
+- **주의·제약:** 프로젝트별 추가 항목은 별도 확인한다.
+
+## 재사용 절차 또는 예시
+
+```text
+테스트, 환경 변수, 롤백 절차를 순서대로 확인한다.
+```
+
+## 연결
+
+- 최상위 허브: [[지식 허브]]
+"""
+
+
+def test_valid_ai_and_general_notes_pass() -> None:
+    assert validate_text(Path("ai.md"), VALID_AI_NOTE).is_valid
+    assert validate_text(Path("general.md"), VALID_GENERAL_NOTE).is_valid
+
+
+def test_missing_retrieval_metadata_and_placeholders_fail() -> None:
+    missing_keywords = VALID_AI_NOTE.replace(
+        "keywords: [자동화, AI, automation, Codex]", "keywords: []"
+    )
+    placeholder = VALID_AI_NOTE.replace(
+        "테스트 자료를 AI 도구로 분류한다.",
+        "이 자료를 언제, 어떤 문제에 쓰면 좋은가?",
+    )
+
+    keyword_codes = {
+        issue.code for issue in validate_text(Path("missing.md"), missing_keywords).issues
+    }
+    placeholder_codes = {
+        issue.code for issue in validate_text(Path("placeholder.md"), placeholder).issues
+    }
+
+    assert "metadata.keywords" in keyword_codes
+    assert "body.placeholder" in placeholder_codes
+
+
+def test_validator_cli_rejects_an_invalid_note(tmp_path: Path) -> None:
+    note = tmp_path / "invalid.md"
+    note.write_text(VALID_AI_NOTE.replace("use_when: [", "use_when: [] # "), encoding="utf-8")
+    script = Path(__file__).parents[1] / "scripts" / "validate_knowledge_note.py"
+
+    result = subprocess.run(
+        [sys.executable, str(script), str(note)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1

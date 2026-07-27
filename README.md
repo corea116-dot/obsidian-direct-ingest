@@ -1,0 +1,89 @@
+# Obsidian Direct Ingest
+
+Codex가 Obsidian 볼트에서 필요한 지식을 제한적으로 검색하고, 검증된 형식으로 저장하며, `수신함/직접 추가/`의 Markdown 원문을 자동 분류하도록 돕는 로컬 도구입니다.
+
+공개판에는 다음 항목이 포함됩니다.
+
+- 설치 가능한 `$obsidian-knowledge` Codex 스킬
+- 같은 폴더·허브·템플릿 구조를 만드는 스타터 볼트
+- 검색 카드 기반 SQLite FTS 색인
+- Markdown 품질 검증기
+- 원문 안정성 확인, 중복 URL 차단, 보존형 아카이브를 갖춘 직접 수집 파이프라인
+
+## 지원 범위
+
+현재 공개판은 macOS, Python 3.13 이상, [uv](https://docs.astral.sh/uv/), Codex CLI, Obsidian을 기준으로 합니다. `fcntl`, LaunchAgent, macOS 휴지통을 사용하므로 Windows와 Linux는 아직 공식 지원하지 않습니다.
+
+## 설치
+
+저장소를 내려받은 뒤 프로젝트 폴더에서 실행합니다.
+
+```bash
+uv run --script scripts/bootstrap.py --vault "/absolute/path/to/your/ObsidianVault"
+```
+
+설치기는 다음 작업만 수행합니다.
+
+1. 비어 있는 스타터 볼트 파일을 추가합니다.
+2. `$CODEX_HOME/skills/obsidian-knowledge`가 없을 때만 공개 스킬을 복사합니다.
+3. 개인 경로가 담긴 로컬 설정을 `~/.config/obsidian-direct-ingest/config.toml`에 새로 만듭니다.
+
+기존 볼트 파일, 기존 스킬, 기존 설정은 덮어쓰거나 삭제하지 않습니다. 다른 위치를 쓰려면 `--codex-home`과 `--config`를 지정할 수 있습니다.
+
+설치 후 Codex를 다시 시작하고 다음처럼 요청합니다.
+
+```text
+$obsidian-knowledge 내 볼트에서 배포 전 검증 절차를 찾아 이번 프로젝트에 적용해줘.
+```
+
+```text
+$obsidian-knowledge 이 대화에서 반복 사용할 결정과 제약만 옵시디언에 저장해줘.
+```
+
+## 직접 수집
+
+분류할 Markdown 파일의 복사본을 볼트의 `수신함/직접 추가/`에 넣습니다. 파일 수정이 60초 이상 멈춘 뒤 실행합니다.
+
+```bash
+uv run --script ingest.py scan --vault "/absolute/path/to/your/ObsidianVault"
+```
+
+스캐너는 Codex가 사용할 수 없거나 결과 신뢰도가 낮으면 원문을 그대로 보류합니다. 성공한 원문은 볼트의 `.obsidian-ingest/archive/`에 보관합니다.
+
+오래된 아카이브는 기본 실행에서 삭제하거나 이동하지 않습니다. 30일이 지난 원문을 macOS 휴지통으로 옮기려면 사용자가 명시적으로 실행해야 합니다.
+
+```bash
+uv run --script ingest.py cleanup --vault "/absolute/path/to/your/ObsidianVault"
+```
+
+또는 `scan`과 `daily`에 `--cleanup-expired`를 직접 지정할 수 있습니다.
+
+## 검색과 검증
+
+```bash
+uv run --script ingest.py sync-index --vault "/absolute/path/to/your/ObsidianVault"
+uv run --script ingest.py search --vault "/absolute/path/to/your/ObsidianVault" "배포 검증"
+uv run --script scripts/validate_knowledge_note.py "/absolute/path/to/note.md"
+```
+
+색인은 `.obsidian-ingest/state.sqlite3`에 생성되는 로컬 파생 데이터입니다. Git에 올리지 마세요.
+
+## 자동 실행
+
+LaunchAgent plist를 출력할 수 있습니다.
+
+```bash
+uv run --script ingest.py render-plist --vault "/absolute/path/to/your/ObsidianVault" > local.obsidian-direct-ingest.plist
+```
+
+출력 파일에는 사용자의 절대 경로가 들어가므로 저장소에 커밋하지 마세요. LaunchAgent 등록은 사용자의 macOS 환경을 바꾸는 작업이므로 자동 설치하지 않습니다.
+
+## 개발 검증
+
+```bash
+uv run --with pytest pytest
+uv run --with ruff ruff check .
+uv run --with basedpyright basedpyright
+```
+
+개인정보와 로컬 데이터 처리 범위는 [PRIVACY.md](PRIVACY.md), 보안 제보 방법은 [SECURITY.md](SECURITY.md)를 확인하세요.

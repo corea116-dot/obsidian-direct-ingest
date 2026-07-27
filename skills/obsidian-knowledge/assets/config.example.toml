@@ -1,0 +1,2 @@
+vault = "/absolute/path/to/your/ObsidianVault"
+repository = "/absolute/path/to/obsidian-direct-ingest"
