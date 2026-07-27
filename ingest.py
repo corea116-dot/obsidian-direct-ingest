@@ -16,7 +16,8 @@ from pathlib import Path
 from obsidian_ingest.codex import CodexClassifier, CodexConfig
 from obsidian_ingest.index_models import IndexCheckResult, IndexSyncResult
 from obsidian_ingest.indexing import check_index, rebuild_index, sync_index
-from obsidian_ingest.launch_agent import render_launch_agent
+from obsidian_ingest.knowledge_health import check_knowledge_health, knowledge_health_payload
+from obsidian_ingest.launch_agent import render_health_launch_agent, render_launch_agent
 from obsidian_ingest.models import IngestConfig, ProcessOutcome
 from obsidian_ingest.pipeline import cleanup_expired, process_stable_sources
 from obsidian_ingest.search import retrieve_notes, routing_search, search_notes
@@ -53,13 +54,15 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--full", action="store_true")
     rebuild = subparsers.add_parser("index-rebuild")
     rebuild.add_argument("--vault", type=Path, required=True)
+    subparsers.add_parser("knowledge-check").add_argument("--vault", type=Path, required=True)
     cleanup = subparsers.add_parser("cleanup")
     cleanup.add_argument("--vault", type=Path, required=True)
     cleanup.add_argument("--trash", type=Path, default=DEFAULT_TRASH)
-    plist = subparsers.add_parser("render-plist")
-    plist.add_argument("--vault", type=Path, required=True)
-    plist.add_argument("--home", default=str(Path.home()))
-    plist.add_argument("--uv", type=Path, default=DEFAULT_UV)
+    for name in ("render-plist", "render-health-plist"):
+        plist = subparsers.add_parser(name)
+        plist.add_argument("--vault", type=Path, required=True)
+        plist.add_argument("--home", default=str(Path.home()))
+        plist.add_argument("--uv", type=Path, default=DEFAULT_UV)
     return parser
 
 
@@ -233,7 +236,8 @@ def _render_plist(arguments: argparse.Namespace) -> int:
         if resolved is None:
             raise SystemExit("uv 실행 파일을 찾을 수 없습니다. --uv에 절대 경로를 지정하세요.")
         uv = Path(resolved)
-    print(render_launch_agent(script, arguments.vault.resolve(), script.parent, uv, arguments.home))
+    renderer = render_health_launch_agent if arguments.command == "render-health-plist" else render_launch_agent
+    print(renderer(script, arguments.vault.resolve(), script.parent, uv, arguments.home))
     return 0
 
 
@@ -251,6 +255,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _retrieve(arguments)
     if arguments.command == "index-check":
         print(json.dumps(_check_payload(check_index(_config(arguments.vault), arguments.full)), ensure_ascii=False))
+        return 0
+    if arguments.command == "knowledge-check":
+        result = check_knowledge_health(arguments.vault.resolve(), datetime.now(UTC))
+        print(json.dumps(knowledge_health_payload(result), ensure_ascii=False))
         return 0
     if arguments.command == "index-rebuild":
         config = _config(arguments.vault)

@@ -68,6 +68,16 @@ uv run --script scripts/validate_knowledge_note.py "/absolute/path/to/note.md"
 
 색인은 `.obsidian-ingest/state.sqlite3`에 생성되는 로컬 파생 데이터입니다. Git에 올리지 마세요.
 
+## 지식 건강 점검
+
+다음 명령은 기존 SQLite 색인만 읽어 끊어진 내부 링크, 메타데이터 누락, 중복·고아·노후 검토 후보를 최대 10개 JSON으로 반환합니다.
+
+```bash
+uv run --script ingest.py knowledge-check --vault "/absolute/path/to/your/ObsidianVault"
+```
+
+점검은 LLM을 호출하지 않고, Markdown 파일을 다시 읽거나 색인을 동기화·재구축하지 않으며, 볼트 노트를 수정하지 않습니다. 색인이 stale 또는 unavailable이면 해당 상태만 반환하므로 먼저 수동으로 원인을 확인하세요. 활성 노트는 `last_reviewed`가 실행일 기준 120일 이상 지났을 때만 노후 후보가 되며, `archived`, `rejected`, `discarded`는 제외합니다.
+
 ## 자동 실행
 
 LaunchAgent plist를 출력할 수 있습니다.
@@ -77,6 +87,12 @@ uv run --script ingest.py render-plist --vault "/absolute/path/to/your/ObsidianV
 ```
 
 출력 파일에는 사용자의 절대 경로가 들어가므로 저장소에 커밋하지 마세요. LaunchAgent 등록은 사용자의 macOS 환경을 바꾸는 작업이므로 자동 설치하지 않습니다.
+
+매월 1일 21:15에 같은 읽기 전용 건강 점검만 실행하는 별도 plist는 다음처럼 출력합니다. 기존 일일 21:00 `daily` 작업의 라벨·명령·로그는 변경하지 않습니다.
+
+```bash
+uv run --script ingest.py render-health-plist --vault "/absolute/path/to/your/ObsidianVault" > local.obsidian-direct-ingest.health.plist
+```
 
 ## 개발 검증
 

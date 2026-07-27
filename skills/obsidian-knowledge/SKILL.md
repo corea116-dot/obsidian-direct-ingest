@@ -42,30 +42,57 @@ Do not perform an unbounded full-vault scan as a fallback.
 
 Save only when the user explicitly asks to capture, store, update, or manage Obsidian knowledge.
 
-1. Search for matching decisions and titles before creating a note.
-2. For conversations, preserve durable decisions, constraints, procedures, and exceptions. Do not save a raw transcript.
-3. Merge into an existing decision note only when the match is clear. Never delete or consolidate user-authored notes without explicit permission.
-4. Use `템플릿/AI 콘텐츠 노트 템플릿.md` for AI material and `템플릿/일반 지식 노트 템플릿.md` otherwise.
-5. Keep domain, project, and resource type as separate metadata.
-6. Include Korean and English retrieval keywords, use conditions, capabilities, input-to-output, verification status, checked content scope, reuse steps, and links to `[[지식 허브]]`.
-7. Use one primary destination from the vault schema. If a new domain is uncertain, save the draft in `수신함/검토 대기/` and ask the user before creating a domain.
-8. Never overwrite an existing note. Choose a distinct title when a path already exists.
-9. Validate the completed note:
+1. For an explicit save request, use the bounded routing search before choosing a destination:
+
+   ```text
+   uv run --script <ingest> search --vault <vault> --include-system --routing "<query>"
+   ```
+
+   It may use at most 10 FTS candidates and three routing cards totaling 2,000 vault-derived characters. Classify the request as `new-save`, `synthesis-eligible`, or `defer`.
+2. `new-save`: create a distinct retrieval-ready note when no representative note owns the conclusion. Do not retrieve an existing body when the cards make this clear.
+3. `synthesis-eligible`: retrieve at most three selected notes totaling 15,000 vault-derived characters only when exactly one trusted, AI-managed representative note has the same domain, project, and knowledge role. Choose `no-change`, `propose`, or `update-one`.
+4. `defer`: do not modify an existing note when candidates are multiple, conclusions conflict, source verification is low, or the target is user-authored. Preserve the new material in a safe new note or review inbox and ask one focused question.
+5. Direct inbox and watcher processing remain create-or-hold only. They never merge, synthesize, or modify an existing note.
+6. Search for matching decisions and titles before creating a note.
+7. For conversations, preserve durable decisions, constraints, procedures, and exceptions. Do not save a raw transcript.
+8. Never delete, consolidate, or modify a user-authored note. `update-one` may change only its single trusted representative target.
+9. Use `템플릿/AI 콘텐츠 노트 템플릿.md` for AI material and `템플릿/일반 지식 노트 템플릿.md` otherwise.
+10. Keep domain, project, and resource type as separate metadata.
+11. Include Korean and English retrieval keywords, use conditions, capabilities, input-to-output, verification status, checked content scope, reuse steps, and links to `[[지식 허브]]`.
+12. Use one primary destination from the vault schema. If a new domain is uncertain, save the draft in `수신함/검토 대기/` and ask the user before creating a domain.
+13. Never overwrite an existing note path. Choose a distinct title when a path already exists.
+14. Validate the completed note:
 
    ```text
    uv run --script <validator> <absolute-note-path>
    ```
 
-10. Only after validation passes, update the single-note index:
+15. Only after validation passes, update the single-note index for the one created or updated path:
 
     ```text
     uv run --script <ingest> sync-index --vault <vault> --path <absolute-note-path>
     ```
 
-11. Report the saved path and verification result.
+16. Report the saved path and verification result.
+
+## Knowledge health check
+
+Generate local maintenance candidates on demand with the configured command:
+
+```text
+uv run --script <ingest> knowledge-check --vault <vault>
+```
+
+It is read-only local candidate generation: at most 10 results, no LLM, no Markdown filesystem scan, no sync or rebuild, and no fallback. `index-stale` and `index-unavailable` are results to report, not triggers to repair the index automatically. The separate monthly LaunchAgent is rendered, never installed, with:
+
+```text
+uv run --script <ingest> render-health-plist --vault <vault>
+```
+
+It runs on day 1 at 21:15 under its own label and logs; the existing daily 21:00 job remains unchanged.
 
 ## Direct inbox
 
-For source material that should be classified by the local Codex pipeline, place a copy in `수신함/직접 추가/`. The scanner processes only stable Markdown files in that directory. It archives the source locally after promotion and never cleans old archives unless the user explicitly passes `--cleanup-expired` or runs `cleanup`.
+For source material that should be classified by the local Codex pipeline, place a copy in `수신함/직접 추가/`. The scanner processes only stable Markdown files in that directory, creates a new note or holds the source, and never merges or modifies an existing note. It archives the source locally after promotion and never cleans old archives unless the user explicitly passes `--cleanup-expired` or runs `cleanup`.
 
 Read [vault-schema.md](references/vault-schema.md) when choosing metadata, destinations, or new-domain handling.

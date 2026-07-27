@@ -136,3 +136,59 @@ def test_render_plist_resolves_the_default_uv_from_path(
     plist = capsys.readouterr().out
     assert exit_code == 0
     assert f"<string>{resolved_uv}</string>" in plist
+
+
+def test_knowledge_check_outputs_the_bounded_read_only_schema(
+    tmp_path: Path, capsys: CaptureFixture[str]
+) -> None:
+    vault = tmp_path / "vault"
+
+    exit_code = main(["knowledge-check", "--vault", str(vault)])
+
+    report = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert report == {
+        "status": "index-unavailable",
+        "model_calls": 0,
+        "filesystem_reads": 0,
+        "candidate_count": 0,
+        "returned_count": 0,
+        "truncated": False,
+        "candidates": [],
+    }
+
+
+def test_render_health_plist_resolves_uv_without_changing_daily_command(
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolved_uv = tmp_path / "bin" / "uv"
+    monkeypatch.setattr("ingest.shutil.which", lambda _: str(resolved_uv))
+
+    health_exit = main(
+        [
+            "render-health-plist",
+            "--vault",
+            str(tmp_path / "vault"),
+            "--home",
+            str(tmp_path / "home"),
+        ]
+    )
+    health_plist = capsys.readouterr().out
+    daily_exit = main(
+        [
+            "render-plist",
+            "--vault",
+            str(tmp_path / "vault"),
+            "--home",
+            str(tmp_path / "home"),
+        ]
+    )
+    daily_plist = capsys.readouterr().out
+
+    assert health_exit == daily_exit == 0
+    assert f"<string>{resolved_uv}</string>" in health_plist
+    assert "<string>knowledge-check</string>" in health_plist
+    assert "<string>daily</string>" in daily_plist
+    assert "knowledge-check" not in daily_plist

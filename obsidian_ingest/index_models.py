@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal, TypedDict
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,3 +95,44 @@ class IndexCheckResult:
     url_count: int
     missing_path_count: int
     quick_check: str
+
+
+type KnowledgeHealthStatus = Literal["ok", "index-stale", "index-unavailable"]
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeCandidate:
+    severity: int
+    kind: str
+    path: str
+    related_paths: tuple[str, ...]
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeHealthResult:
+    status: KnowledgeHealthStatus
+    model_calls: Literal[0]
+    filesystem_reads: Literal[0]
+    candidate_count: int
+    returned_count: int
+    truncated: bool
+    candidates: tuple[KnowledgeCandidate, ...]
+
+
+class KnowledgeCandidatePayload(TypedDict):
+    severity: int
+    kind: str
+    path: str
+    related_paths: list[str]
+    detail: str
+
+
+class KnowledgeHealthPayload(TypedDict):
+    status: KnowledgeHealthStatus
+    model_calls: Literal[0]
+    filesystem_reads: Literal[0]
+    candidate_count: int
+    returned_count: int
+    truncated: bool
+    candidates: list[KnowledgeCandidatePayload]

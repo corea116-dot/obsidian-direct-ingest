@@ -72,3 +72,12 @@ def test_public_tree_contains_no_personal_home_paths() -> None:
             leaks.append(str(path.relative_to(project)))
 
     assert leaks == []
+
+
+def test_public_skill_exposes_the_configured_read_only_health_check() -> None:
+    project = Path(__file__).parents[1]
+    skill = (project / "skills" / "obsidian-knowledge" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+
+    assert "<ingest> knowledge-check --vault <vault>" in skill
