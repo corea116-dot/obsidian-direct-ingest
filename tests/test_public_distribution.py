@@ -26,6 +26,8 @@ def test_bootstrap_installs_skill_starter_vault_and_private_config(tmp_path: Pat
 
     assert report.created_count > 0
     assert (vault / "지식 허브.md").is_file()
+    assert (vault / "지식 시스템" / "AI의 지식 검색 및 활용 규칙.md").is_file()
+    assert (vault / "지식 시스템" / "자료 등록 절차.md").is_file()
     assert (vault / "템플릿" / "AI 콘텐츠 노트 템플릿.md").is_file()
     assert (vault / "수신함" / "직접 추가" / ".gitkeep").is_file()
     installed_skill = codex_home / "skills" / "obsidian-knowledge"
@@ -56,10 +58,12 @@ def test_public_tree_contains_no_personal_home_paths() -> None:
     project = Path(__file__).parents[1]
     forbidden = ("/" + "Users" + "/", "com" + ".b.", "창이" + "월드")
     scanned = (
+        project / "README.md",
         project / "ingest.py",
         *(project / "obsidian_ingest").glob("*.py"),
         *(project / "scripts").glob("*.py"),
         *(project / "skills" / "obsidian-knowledge").rglob("*"),
+        *(project / "starter-vault").rglob("*"),
         *(project / "tests").glob("*.py"),
     )
 

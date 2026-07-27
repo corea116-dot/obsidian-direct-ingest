@@ -6,6 +6,7 @@ Codex가 Obsidian 볼트에서 필요한 지식을 제한적으로 검색하고,
 
 - 설치 가능한 `$obsidian-knowledge` Codex 스킬
 - 같은 폴더·허브·템플릿 구조를 만드는 스타터 볼트
+- 명시적 검색 발동과 제한형 지식 합성을 설명하는 운영 가이드
 - 검색 카드 기반 SQLite FTS 색인
 - Markdown 품질 검증기
 - 원문 안정성 확인, 중복 URL 차단, 보존형 아카이브를 갖춘 직접 수집 파이프라인
@@ -29,6 +30,14 @@ uv run --script scripts/bootstrap.py --vault "/absolute/path/to/your/ObsidianVau
 3. 개인 경로가 담긴 로컬 설정을 `~/.config/obsidian-direct-ingest/config.toml`에 새로 만듭니다.
 
 기존 볼트 파일, 기존 스킬, 기존 설정은 덮어쓰거나 삭제하지 않습니다. 다른 위치를 쓰려면 `--codex-home`과 `--config`를 지정할 수 있습니다.
+
+스타터 볼트의 `지식 허브.md`, `지식 시스템/AI의 지식 검색 및 활용 규칙.md`, `지식 시스템/자료 등록 절차.md`에는 다음 공개 운영 원칙이 포함됩니다.
+
+- 사용자가 Obsidian 활용을 명시한 요청에서만 개인 지식 검색을 시작합니다.
+- 저장 요청은 `new-save`, `synthesis-eligible`, `defer`로 나눕니다.
+- 제한형 라우팅은 후보 10개, 카드 3개·2,000자까지만 사용합니다.
+- 합성 후보일 때만 본문 최대 3개를 읽고, 카드 포함 총 15,000자로 제한합니다.
+- 직접 수신함과 watcher는 create-or-hold만 수행하며 기존 노트를 수정하지 않습니다.
 
 설치 후 Codex를 다시 시작하고 다음처럼 요청합니다.
 
