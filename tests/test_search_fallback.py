@@ -19,12 +19,14 @@ def test_general_fallback_streams_and_terminates_after_candidate_limit(
     config = _config(tmp_path)
     original_popen = subprocess.Popen
     processes: list[subprocess.Popen[bytes]] = []
-    reads: list[Path] = []
     marker = tmp_path / "producer-completed"
+    note = config.vault / "bounded.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("# Bounded\n", encoding="utf-8")
     producer = (
         "from pathlib import Path\n"
         "for i in range(500_000):\n"
-        " print(f'/virtual/{i}.md', flush=True)\n"
+        f" print({str(note)!r}, flush=True)\n"
         f"Path({str(marker)!r}).write_text('completed')\n"
     )
 
@@ -37,21 +39,15 @@ def test_general_fallback_streams_and_terminates_after_candidate_limit(
         processes.append(process)
         return process
 
-    def fake_read(self: Path, *args, **kwargs) -> str:
-        reads.append(self)
-        return f"# {self.stem}\n"
-
     def forbidden_run(*_args, **_kwargs):
         raise AssertionError("fallback must stream instead of capture_output")
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
     monkeypatch.setattr(subprocess, "run", forbidden_run)
-    monkeypatch.setattr(Path, "read_text", fake_read)
 
     result = search_notes(config, "missing index", datetime(2026, 7, 26, tzinfo=UTC))
 
     assert result.candidate_count == 20
-    assert len(reads) == 20
     assert processes[0].poll() is not None
     assert not marker.exists()
 

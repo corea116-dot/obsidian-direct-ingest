@@ -41,7 +41,11 @@ def _open_root(vault: Path) -> int:
         descriptor = os.open(vault, DIRECTORY_FLAGS)
     except OSError as error:
         raise UnsafeIndexError("unsafe-vault") from error
-    actual = os.fstat(descriptor)
+    try:
+        actual = os.fstat(descriptor)
+    except OSError as error:
+        os.close(descriptor)
+        raise UnsafeIndexError("vault-validation-failed") from error
     if (expected.st_dev, expected.st_ino) != (actual.st_dev, actual.st_ino):
         os.close(descriptor)
         raise UnsafeIndexError("vault-replaced")
@@ -64,7 +68,11 @@ def _open_component(
         descriptor = os.open(name, flags, dir_fd=parent)
     except OSError as error:
         raise UnsafeIndexError("index-path-replaced") from error
-    actual = os.fstat(descriptor)
+    try:
+        actual = os.fstat(descriptor)
+    except OSError as error:
+        os.close(descriptor)
+        raise UnsafeIndexError("index-validation-failed") from error
     if (expected.st_dev, expected.st_ino) != (actual.st_dev, actual.st_ino):
         os.close(descriptor)
         raise UnsafeIndexError("index-path-replaced")

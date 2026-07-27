@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import selectors
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -15,6 +16,9 @@ from .search_ranking import CARD_CHAR_LIMIT, MAX_CANDIDATES, RankedNote, cards
 FALLBACK_TIMEOUT_SECONDS: Final = 2.0
 PROCESS_STOP_TIMEOUT_SECONDS: Final = 0.2
 MAX_PATH_BYTES: Final = 4_096
+MAX_NOTE_BYTES: Final = 64 * 1_024
+DIRECTORY_FLAGS: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+FILE_FLAGS: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
 TITLE_PATTERN: Final = re.compile(r"^# (.+)$", flags=re.MULTILINE)
 
 
@@ -30,7 +34,7 @@ def fallback_search(config: IngestConfig, query: str, reason: str) -> SearchResu
         query,
         str(config.vault),
     )
-    rows = _fallback_rows(command)
+    rows = _fallback_rows(config.vault, command)
     result_cards = cards(rows, query)
     return SearchResult(
         result_cards,
@@ -44,20 +48,77 @@ def fallback_search(config: IngestConfig, query: str, reason: str) -> SearchResu
     )
 
 
-def _fallback_rows(command: tuple[str, ...]) -> tuple[RankedNote, ...]:
+def _fallback_rows(vault: Path, command: tuple[str, ...]) -> tuple[RankedNote, ...]:
     paths = _stream_paths(command)
     rows: list[RankedNote] = []
-    for position, path in enumerate(paths, start=1):
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            continue
-        title_match = TITLE_PATTERN.search(text)
-        title = title_match.group(1).strip() if title_match else path.stem
-        rows.append(
-            RankedNote(position, title, str(path), "", "", "", "", "", "", "", "", "", "")
-        )
+    try:
+        vault_descriptor = os.open(vault, DIRECTORY_FLAGS)
+    except OSError:
+        return ()
+    try:
+        vault_absolute = Path(os.path.abspath(vault))
+        for path in paths:
+            relative = _relative_path(vault_absolute, path)
+            if relative is None:
+                continue
+            text = _read_note(vault_descriptor, relative)
+            if text is None:
+                continue
+            title_match = TITLE_PATTERN.search(text)
+            title = title_match.group(1).strip() if title_match else relative.stem
+            rows.append(
+                RankedNote(
+                    len(rows) + 1,
+                    title,
+                    relative.as_posix(),
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                )
+            )
+    finally:
+        os.close(vault_descriptor)
     return tuple(rows)
+
+
+def _relative_path(vault: Path, emitted: Path) -> Path | None:
+    if emitted.is_absolute():
+        try:
+            relative = Path(os.path.abspath(emitted)).relative_to(vault)
+        except ValueError:
+            return None
+    else:
+        relative = emitted
+    if relative.suffix.casefold() != ".md" or any(part in {"", ".", ".."} for part in relative.parts):
+        return None
+    return relative
+
+
+def _read_note(vault_descriptor: int, relative: Path) -> str | None:
+    parent = os.dup(vault_descriptor)
+    note_descriptor: int | None = None
+    try:
+        for component in relative.parts[:-1]:
+            child = os.open(component, DIRECTORY_FLAGS, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        note_descriptor = os.open(relative.name, FILE_FLAGS, dir_fd=parent)
+        if not stat.S_ISREG(os.fstat(note_descriptor).st_mode):
+            return None
+        return os.read(note_descriptor, MAX_NOTE_BYTES).decode("utf-8")
+    except (OSError, UnicodeError):
+        return None
+    finally:
+        if note_descriptor is not None:
+            os.close(note_descriptor)
+        os.close(parent)
 
 
 def _stream_paths(command: tuple[str, ...]) -> tuple[Path, ...]:
