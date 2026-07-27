@@ -2,19 +2,19 @@ from __future__ import annotations
 
 import re
 import sqlite3
-import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Final
 
+from .errors import IndexUnavailableError
 from .index_db import index_available, read_index_state
 from .index_models import RetrievalResult, SearchExcerpt, SearchResult
 from .models import IngestConfig
+from .readonly_index import UnsafeIndexError, open_readonly_index
+from .search_fallback import fallback_search
 from .search_ranking import (
     CARD_CHAR_LIMIT,
     MAX_CANDIDATES,
-    RankedNote,
     candidate_rows,
     cards,
     clip,
@@ -82,46 +82,55 @@ def routing_search(
 
 def _search(config: IngestConfig, request: _SearchRequest) -> SearchResult:
     try:
-        connection = sqlite3.connect(f"file:{config.database}?mode=ro", uri=True)
-    except sqlite3.Error as error:
-        return _unavailable_search(config, request, f"index-unavailable:{error.__class__.__name__}")
-    try:
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA query_only = ON")
-        if not index_available(connection):
-            return _unavailable_search(config, request, "index-unavailable:fts-missing")
-        state = read_index_state(connection)
-        rows = candidate_rows(
-            connection,
-            request.query,
-            include_system=request.include_system,
-            max_candidates=request.max_candidates,
-        )
-        result_cards = cards(
-            rows,
-            request.query,
-            max_cards=request.max_cards,
-            char_limit=request.max_chars,
-        )
+        with open_readonly_index(config.vault) as connection:
+            connection.row_factory = sqlite3.Row
+            if not index_available(connection):
+                return _unavailable_search(config, request, "index-unavailable:fts-missing")
+            state = read_index_state(connection)
+            rows = candidate_rows(
+                connection,
+                request.query,
+                include_system=request.include_system,
+                max_candidates=request.max_candidates,
+            )
+            result_cards = cards(
+                rows,
+                request.query,
+                max_cards=request.max_cards,
+                char_limit=request.max_chars,
+            )
+            return SearchResult(
+                cards=result_cards,
+                candidate_count=len(rows),
+                chars_used=sum(card.chars_used for card in result_cards),
+                max_chars=request.max_chars,
+                index_last_synced_at=state.last_successful_sync_at,
+                index_stale=_is_stale(
+                    state.last_successful_sync_at,
+                    state.last_error,
+                    request.now,
+                ),
+                fallback_used=False,
+                fallback_reason=None,
+            )
+    except UnsafeIndexError as error:
         return SearchResult(
-            cards=result_cards,
-            candidate_count=len(rows),
-            chars_used=sum(card.chars_used for card in result_cards),
-            max_chars=request.max_chars,
-            index_last_synced_at=state.last_successful_sync_at,
-            index_stale=_is_stale(state.last_successful_sync_at, state.last_error, request.now),
-            fallback_used=False,
-            fallback_reason=None,
+            (),
+            0,
+            0,
+            request.max_chars,
+            None,
+            True,
+            False,
+            str(error),
         )
-    except sqlite3.DatabaseError as error:
+    except (IndexUnavailableError, sqlite3.DatabaseError) as error:
         return _unavailable_search(config, request, f"index-unavailable:{error.__class__.__name__}")
-    finally:
-        connection.close()
 
 
 def _unavailable_search(config: IngestConfig, request: _SearchRequest, reason: str) -> SearchResult:
     if request.allow_fallback:
-        return _fallback_search(config, request.query, reason)
+        return fallback_search(config, request.query, reason)
     return SearchResult((), 0, 0, request.max_chars, None, True, False, reason)
 
 
@@ -133,19 +142,13 @@ def retrieve_notes(
     if not selected or remaining == 0:
         return RetrievalResult((), 0, max(0, used_chars), VAULT_CHAR_LIMIT, bool(selected))
     try:
-        connection = sqlite3.connect(f"file:{config.database}?mode=ro", uri=True)
-    except sqlite3.Error:
+        with open_readonly_index(config.vault) as connection:
+            connection.row_factory = sqlite3.Row
+            if not index_available(connection):
+                return RetrievalResult((), 0, max(0, used_chars), VAULT_CHAR_LIMIT, True)
+            rows = _selected_rows(connection, selected)
+    except (IndexUnavailableError, UnsafeIndexError, sqlite3.DatabaseError):
         return RetrievalResult((), 0, max(0, used_chars), VAULT_CHAR_LIMIT, True)
-    try:
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA query_only = ON")
-        if not index_available(connection):
-            return RetrievalResult((), 0, max(0, used_chars), VAULT_CHAR_LIMIT, True)
-        rows = _selected_rows(connection, selected)
-    except sqlite3.DatabaseError:
-        return RetrievalResult((), 0, max(0, used_chars), VAULT_CHAR_LIMIT, True)
-    finally:
-        connection.close()
     excerpts: list[SearchExcerpt] = []
     for note_id in selected:
         row = rows.get(note_id)
@@ -219,29 +222,3 @@ def _is_stale(last_sync: str | None, last_error: str | None, now: datetime) -> b
         return now - datetime.fromisoformat(last_sync) > STALE_AFTER
     except ValueError:
         return True
-
-
-def _fallback_search(config: IngestConfig, query: str, reason: str) -> SearchResult:
-    command = (
-        "rg", "--files-with-matches", "--max-count", "1", "--glob", "*.md", "--",
-        query, str(config.vault),
-    )
-    try:
-        completed = subprocess.run(command, check=False, capture_output=True, text=True)
-    except OSError:
-        return SearchResult((), 0, 0, CARD_CHAR_LIMIT, None, True, True, reason)
-    rows: list[RankedNote] = []
-    for position, path_text in enumerate(completed.stdout.splitlines()[:MAX_CANDIDATES], start=1):
-        path = Path(path_text)
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            continue
-        title_match = re.search(r"^# (.+)$", text, flags=re.MULTILINE)
-        title = title_match.group(1).strip() if title_match else path.stem
-        rows.append(RankedNote(position, title, str(path), "", "", "", "", "", "", "", "", "", ""))
-    result_cards = cards(tuple(rows), query)
-    return SearchResult(
-        result_cards, len(rows), sum(card.chars_used for card in result_cards), CARD_CHAR_LIMIT,
-        None, True, True, reason,
-    )

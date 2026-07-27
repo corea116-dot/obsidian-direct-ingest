@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import os
 from html import escape
 from pathlib import Path
+from typing import Final
 
 LABEL = "io.github.obsidian-direct-ingest"
 HEALTH_LABEL = f"{LABEL}.health"
+DIRECTORY_FLAGS: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 class HealthLogPathError(Exception):
@@ -13,17 +16,35 @@ class HealthLogPathError(Exception):
 
 
 def prepare_health_log_directory(vault: Path) -> None:
-    vault.mkdir(parents=True, exist_ok=True)
-    state = vault / ".obsidian-ingest"
-    logs = state / "logs"
-    if state.is_symlink() or logs.is_symlink():
-        raise HealthLogPathError
-    state.mkdir(exist_ok=True)
-    if state.is_symlink() or not state.resolve().is_relative_to(vault.resolve()):
-        raise HealthLogPathError
-    logs.mkdir(exist_ok=True)
-    if logs.is_symlink() or not logs.resolve().is_relative_to(state.resolve()):
-        raise HealthLogPathError
+    try:
+        vault.mkdir(parents=True, exist_ok=True)
+        vault_descriptor = os.open(vault, DIRECTORY_FLAGS)
+    except OSError as error:
+        raise HealthLogPathError from error
+    state_descriptor: int | None = None
+    logs_descriptor: int | None = None
+    try:
+        state_descriptor = _open_or_create_directory(vault_descriptor, ".obsidian-ingest")
+        logs_descriptor = _open_or_create_directory(state_descriptor, "logs")
+    finally:
+        if logs_descriptor is not None:
+            os.close(logs_descriptor)
+        if state_descriptor is not None:
+            os.close(state_descriptor)
+        os.close(vault_descriptor)
+
+
+def _open_or_create_directory(parent: int, name: str) -> int:
+    try:
+        return os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
+    except FileNotFoundError:
+        try:
+            os.mkdir(name, mode=0o700, dir_fd=parent)
+            return os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
+        except OSError as error:
+            raise HealthLogPathError from error
+    except OSError as error:
+        raise HealthLogPathError from error
 
 
 def render_launch_agent(

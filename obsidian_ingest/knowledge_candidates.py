@@ -10,6 +10,7 @@ from typing import Final
 from .index_models import KnowledgeCandidate
 
 MAX_CANDIDATES: Final = 10
+PATH_CHAR_LIMIT: Final = 240
 DETAIL_CHAR_LIMIT: Final = 160
 RELATED_PATH_LIMIT: Final = 3
 RELATED_PATH_CHAR_LIMIT: Final = 240
@@ -199,17 +200,21 @@ def _duplicate_candidates(
 def _overlap_candidates(notes: tuple[_HealthNote, ...], candidates: _CandidateBuffer) -> None:
     inverted: dict[tuple[str, str], int] = {}
     for index, note in enumerate(notes):
+        if not note.domain:
+            continue
         for term in note.terms:
             key = (note.domain, term)
             inverted[key] = inverted.get(key, 0) | (1 << index)
     for index, left in enumerate(notes):
+        if not left.domain:
+            continue
         once = twice = 0
         future = ~((1 << (index + 1)) - 1)
         for term in left.terms:
             matches = inverted.get((left.domain, term), 0) & future
             twice |= once & matches
             once |= matches
-        overlap_count = twice.bit_count() if left.domain else 0
+        overlap_count = twice.bit_count()
         offered = 0
         while twice and candidates.accepts(6, left.note_path, "synthesis-overlap"):
             bit = twice & -twice

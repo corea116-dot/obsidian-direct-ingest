@@ -223,6 +223,52 @@ def test_render_health_plist_rejects_state_directory_symlink(tmp_path: Path) -> 
     assert not (external / "logs").exists()
 
 
+@pytest.mark.parametrize("file_kind", ["state", "logs"])
+def test_render_health_plist_rejects_regular_file_log_components(
+    tmp_path: Path, file_kind: str
+) -> None:
+    # Given
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    state = vault / ".obsidian-ingest"
+    if file_kind == "state":
+        state.write_text("not a directory", encoding="utf-8")
+    else:
+        state.mkdir()
+        (state / "logs").write_text("not a directory", encoding="utf-8")
+
+    # When / Then
+    with pytest.raises(SystemExit, match="health log directory is unsafe"):
+        main(["render-health-plist", "--vault", str(vault), "--uv", "/opt/homebrew/bin/uv"])
+
+
+def test_render_health_plist_rejects_state_symlink_swap_without_external_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given
+    vault = tmp_path / "vault"
+    external = tmp_path / "external"
+    external.mkdir()
+    original_open = os.open
+    swapped = False
+
+    def swap_before_open(path, flags, mode=0o777, *, dir_fd=None):
+        nonlocal swapped
+        state = vault / ".obsidian-ingest"
+        if path == ".obsidian-ingest" and dir_fd is not None and state.is_dir() and not swapped:
+            state.rename(vault / ".state-held")
+            state.symlink_to(external, target_is_directory=True)
+            swapped = True
+        return original_open(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "open", swap_before_open)
+
+    # When / Then
+    with pytest.raises(SystemExit, match="health log directory is unsafe"):
+        main(["render-health-plist", "--vault", str(vault), "--uv", "/opt/homebrew/bin/uv"])
+    assert not (external / "logs").exists()
+
+
 def test_daily_plist_renderer_keeps_the_vault_untouched(
     tmp_path: Path, capsys: CaptureFixture[str]
 ) -> None:

@@ -18,6 +18,7 @@ NOW = datetime(2026, 7, 27, 12, tzinfo=UTC)
 def _note(
     title: str,
     *,
+    domain: str = "개발",
     status: str = "adopted",
     reviewed: str = "2026-07-27",
     body: str = "",
@@ -26,7 +27,7 @@ def _note(
     return (
         "---\n"
         "type: knowledge-resource\n"
-        "domain: 개발\n"
+        f"domain: {domain}\n"
         "projects: [direct-ingest]\n"
         "keywords: [Obsidian, SQLite]\n"
         f"status: {status}\n"
@@ -315,12 +316,19 @@ def test_large_overlap_counts_exactly_without_materializing_candidates(
 
 
 def test_payload_bounds_candidate_detail_and_related_paths() -> None:
-    candidate = KnowledgeCandidate(2, "duplicate-title", "a.md", tuple("x" * 400 for _ in range(20)), "d" * 1_000)
+    candidate = KnowledgeCandidate(
+        2,
+        "duplicate-title",
+        "p" * 1_000,
+        tuple("x" * 400 for _ in range(20)),
+        "d" * 1_000,
+    )
     result = KnowledgeHealthResult("ok", 0, 0, 1, 1, False, (candidate,))
 
     payload = knowledge_health_payload(result)
     bounded = payload["candidates"][0]
 
+    assert len(bounded["path"]) <= 240
     assert len(bounded["detail"]) <= 160
     assert len(bounded["related_paths"]) <= 3
     assert all(len(path) <= 240 for path in bounded["related_paths"])
