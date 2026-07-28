@@ -1,0 +1,4 @@
+{
+  "scenario": "the canonical and duplicate source URL fields contain the exact same URL",
+  "baseline": {"exit_code": 0, "issue_codes": []}
+}

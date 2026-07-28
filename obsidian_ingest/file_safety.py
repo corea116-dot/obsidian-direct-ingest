@@ -157,12 +157,12 @@ def cleanup_expired(config: IngestConfig, now: datetime, trash: Path) -> tuple[P
     trash.mkdir(parents=True, exist_ok=True)
     cutoff = now - timedelta(days=config.archive_days)
     moved: list[Path] = []
-    for archived in sorted(config.archive_dir.glob("*.md")):
+    for archived in sorted(config.archive_dir.iterdir(), key=lambda path: path.name):
         try:
             modified = datetime.fromtimestamp(archived.stat(follow_symlinks=False).st_mtime, tz=now.tzinfo)
         except OSError:
             continue
-        if archived.is_symlink() or modified > cutoff:
+        if not archived.is_file() or archived.is_symlink() or archived.name.startswith(".") or modified > cutoff:
             continue
         destination = next_path(trash, archived.stem, archived.suffix)
         try:

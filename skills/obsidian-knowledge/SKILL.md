@@ -38,6 +38,22 @@ The default private configuration is `~/.config/obsidian-direct-ingest/config.to
 
 Do not perform an unbounded full-vault scan as a fallback.
 
+## AI access audit
+
+Treat an access as one supported `obsidian-knowledge` session, not every filesystem read. Keep `search` and `retrieve` read-only; after the session finishes, write one compact summary:
+
+```text
+uv run --script <ingest> audit-access --vault <vault> --session-id '<task-id>' --query '<short intent>' --candidates <count> --selected '<vault-relative-note-path>' --duration-ms <milliseconds>
+```
+
+- Record only the short intent, candidate count, notes actually used, elapsed time, fallback status, and result. Never copy note bodies, full prompts, transcripts, credentials, tokens, or personal identifiers into a log.
+- Use one `audit-access` event for a search/retrieve session, not one event per candidate or file read.
+- `verify-capture` automatically writes exactly one body-free `audit-change` for `searchable` or `saved-index-pending`, or one `audit-error` for `held`. Do not write a second manual capture event.
+- A duplicate or `no-change` result with no note mutation writes no change event. Re-running `verify-capture` is a new operation and may write one new event; one invocation never writes more than one capture event.
+- Audit failure is orthogonal to the postflight state: preserve the note and source archive, and report `audit_status: pending` plus `audit_pending: true` without changing `searchable`, `saved-index-pending`, or `held`.
+- Audit streams are monthly JSONL files under `.obsidian-ingest/logs/`, outside the FTS index. The daily job removes expired complete-month files: access after 30 days, errors after 90 days, changes after 365 days.
+- Keep `.obsidian-ingest/` and its `logs/` directory at `0700`, private state and log files at `0600`, and let the daily job rotate each LaunchAgent operational log above 5 MiB while retaining three archives. `maintain-logs` performs the same deterministic local maintenance on demand without an LLM or a Markdown scan.
+
 ## Save reusable knowledge
 
 Save only when the user explicitly asks to capture, store, update, or manage Obsidian knowledge.
@@ -49,6 +65,7 @@ Save only when the user explicitly asks to capture, store, update, or manage Obs
    ```
 
    It may use at most 10 FTS candidates and three routing cards totaling 2,000 vault-derived characters. Classify the request as `new-save`, `synthesis-eligible`, or `defer`.
+   Every note created or updated through this trusted conversation must set `capture_origin: trusted-conversation`; `source_type` continues to describe the evidence source and never determines capture authority.
 2. `new-save`: create a distinct retrieval-ready note when no representative note owns the conclusion. Do not retrieve an existing body when the cards make this clear.
 3. `synthesis-eligible`: retrieve at most three selected notes totaling 15,000 vault-derived characters only when exactly one trusted, AI-managed representative note has the same domain, project, and knowledge role. Choose `no-change`, `propose`, or `update-one`.
 4. `defer`: do not modify an existing note when candidates are multiple, conclusions conflict, source verification is low, or the target is user-authored. Preserve the new material in a safe new note or review inbox and ask one focused question.
@@ -61,19 +78,16 @@ Save only when the user explicitly asks to capture, store, update, or manage Obs
 11. Include Korean and English retrieval keywords, use conditions, capabilities, input-to-output, verification status, checked content scope, reuse steps, and links to `[[지식 허브]]`.
 12. Use one primary destination from the vault schema. If a new domain is uncertain, save the draft in `수신함/검토 대기/` and ask the user before creating a domain.
 13. Never overwrite an existing note path. Choose a distinct title when a path already exists.
-14. Validate the completed note:
+14. Run the canonical quality, path-scoped index, and rediscovery postflight:
 
    ```text
-   uv run --script <validator> <absolute-note-path>
+   uv run --script <ingest> verify-capture --vault <vault> --path <absolute-note-path> --capture-origin trusted-conversation --action <create-or-update>
    ```
 
-15. Only after validation passes, update the single-note index for the one created or updated path:
+15. Parse its JSON state and audit fields. `searchable` means the note passed the shared quality contract, the one path was indexed, and a bounded future query rediscovered it. `saved-index-pending` means the note bytes are saved but searchability still needs recovery. `held` means the quality or authorization gate failed. `audit_pending` reports only audit append availability.
+16. Report the saved path and state. Claim a searchable completed save only for `searchable`; report the concrete issue codes for `saved-index-pending` or `held`.
 
-    ```text
-    uv run --script <ingest> sync-index --vault <vault> --path <absolute-note-path>
-    ```
-
-16. Report the saved path and verification result.
+The direct-save and Raw paths share the same quality contract and the states `searchable`, `saved-index-pending`, and `held`, but not the same authority. Direct saves use `trusted-conversation` and retain bounded `new-save|synthesis-eligible|defer` plus max-one `update-one`. Raw scanner/watcher saves use `direct-inbox`, remain create-or-hold, and cannot merge, update, synthesize, or create vault-governance notes.
 
 ## Knowledge health check
 
@@ -93,6 +107,6 @@ It runs on day 1 at 21:15 under its own label and logs; the existing daily 21:00
 
 ## Direct inbox
 
-For source material that should be classified by the local Codex pipeline, place a copy in `수신함/직접 추가/`. The scanner processes only stable Markdown files in that directory, creates a new note or holds the source, and never merges or modifies an existing note. It archives the source locally after promotion and never cleans old archives unless the user explicitly passes `--cleanup-expired` or runs `cleanup`.
+For source material that should be classified by the local Codex pipeline, place a copy in `수신함/직접 추가/`. The scanner uses `capture_origin: direct-inbox`, creates a new note or holds the source, and never merges, updates, synthesizes, or creates a vault-governance note. Its canonical postflight reports `searchable`, `saved-index-pending`, or `held`. It archives the source locally after promotion and never cleans old archives unless the user explicitly passes `--cleanup-expired` or runs `cleanup`.
 
 Read [vault-schema.md](references/vault-schema.md) when choosing metadata, destinations, or new-domain handling.

@@ -1,0 +1,4 @@
+{
+  "scenario": "valid general external reference with a URL",
+  "baseline": {"exit_code": 0, "issue_codes": []}
+}

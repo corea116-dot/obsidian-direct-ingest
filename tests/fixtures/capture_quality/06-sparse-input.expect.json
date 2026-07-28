@@ -1,0 +1,4 @@
+{
+  "scenario": "sparse malformed input without frontmatter",
+  "baseline": {"exit_code": 1, "issue_codes": ["frontmatter.boundary", "metadata.type"]}
+}

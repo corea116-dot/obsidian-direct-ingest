@@ -1,0 +1,11 @@
+{
+  "scenario": "vault governance is routed outside the system destination",
+  "baseline": {
+    "exit_code": 1,
+    "issue_codes": [
+      "semantic.decision_destination",
+      "semantic.destination",
+      "semantic.governance_destination"
+    ]
+  }
+}

@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from typing import Protocol
 
+from .search_card_quality import core_search_card_issues
+
 
 class FrontmatterLike(Protocol):
     def scalar(self, key: str) -> str: ...
@@ -21,9 +23,7 @@ COVERAGE_STATES = frozenset(
 NOTE_STATES = frozenset({"inbox", "tested", "adopted", "archived"})
 INTERNAL_SOURCES = frozenset({"experience", "conversation", "decision", "task-log", "project"})
 KNOWN_ORIGINS = frozenset({"direct-inbox", "trusted-conversation"})
-KNOWN_ROLES = frozenset(
-    {"vault-governance", "project-decision", "reusable-know-how", "reference"}
-)
+KNOWN_ROLES = frozenset({"vault-governance", "project-decision", "reusable-know-how", "reference"})
 PLACEHOLDERS = ("{{", "이 자료를 언제, 어떤 문제에 쓰면 좋은가?", "[여기에 바로")
 AI_CARD_LABELS = (
     "한줄결론",
@@ -115,14 +115,15 @@ def _search_card(
     if not values:
         return [("body.search_card", f"{heading} 섹션이 필요합니다.")]
     missing = [label for label in labels if not values.get(label)]
+    issues = list(core_search_card_issues(values))
     if missing:
-        return [
+        issues.append(
             (
                 "body.search_card",
                 f"검색 카드의 필수 항목이 비어 있습니다: {', '.join(missing)}",
             )
-        ]
-    return []
+        )
+    return issues
 
 
 def _reuse(body: str, heading: str) -> list[tuple[str, str]]:
@@ -141,7 +142,7 @@ def _reuse(body: str, heading: str) -> list[tuple[str, str]]:
     return [("body.reuse", f"{heading} 섹션이나 완성된 바로 적용할 방법이 필요합니다.")]
 
 
-def _semantic(frontmatter: FrontmatterLike) -> list[tuple[str, str]]:
+def semantic_issues(frontmatter: FrontmatterLike) -> tuple[tuple[str, str], ...]:
     destination = frontmatter.scalar("destination")
     origin = frontmatter.scalar("capture_origin")
     role = frontmatter.scalar("knowledge_role")
@@ -206,7 +207,7 @@ def _semantic(frontmatter: FrontmatterLike) -> list[tuple[str, str]]:
                 "직접 추가 자료는 지식 시스템 목적지에 저장할 수 없습니다.",
             )
         )
-    return issues
+    return tuple(issues)
 
 
 def policy_issues(
@@ -265,5 +266,5 @@ def policy_issues(
                     "분야 후보 노트에는 [[신규 분야 후보]] 링크가 필요합니다.",
                 )
             )
-    issues.extend(_semantic(frontmatter))
+    issues.extend(semantic_issues(frontmatter))
     return tuple(issues)

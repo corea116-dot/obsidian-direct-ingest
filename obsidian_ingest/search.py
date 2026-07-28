@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -43,6 +44,41 @@ class _SearchRequest:
     max_cards: int
     max_chars: int
     allow_fallback: bool
+
+
+def capture_query(text: str) -> str:
+    values: dict[str, tuple[str, ...]] = {"use_when": (), "keywords": ()}
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return ""
+    active_key = ""
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        stripped = line.strip()
+        if stripped.startswith("- ") and active_key:
+            values[active_key] += (stripped[2:].strip().strip("\"'"),)
+            continue
+        active_key = ""
+        if ":" not in line:
+            continue
+        key, raw = line.split(":", 1)
+        key = key.strip()
+        if key not in values:
+            continue
+        raw = raw.split(" #", 1)[0].strip()
+        if not raw:
+            active_key = key
+            continue
+        if raw.startswith("[") and raw.endswith("]"):
+            values[key] = tuple(
+                item.strip().strip("\"'")
+                for item in next(csv.reader([raw[1:-1]], skipinitialspace=True))
+                if item.strip()
+            )
+        else:
+            values[key] = (raw.strip("\"'"),)
+    return " ".join((*values["use_when"], *values["keywords"]))
 
 
 def search_notes(

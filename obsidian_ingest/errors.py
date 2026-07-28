@@ -31,3 +31,14 @@ class FieldIndexError(Exception):
 
 class SourceChangedError(OSError):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionError(Exception):
+    """A local source conversion failed without invoking the model."""
+
+    reason: str
+
+    @override
+    def __str__(self) -> str:
+        return self.reason

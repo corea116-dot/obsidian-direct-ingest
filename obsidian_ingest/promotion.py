@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -28,6 +30,21 @@ if TYPE_CHECKING:
     from .routing import RoutingContext
 
 INGEST_METADATA_KEYS: Final = frozenset({"capture_origin", "destination", "knowledge_role"})
+VALIDATOR_ISSUE: Final = re.compile(r"^-\s+([a-z0-9_.-]+):")
+
+
+@dataclass(frozen=True, slots=True)
+class StageReady:
+    staged: Path
+    destination_dir: Path
+
+
+@dataclass(frozen=True, slots=True)
+class StageHeld:
+    reason: str
+
+
+StageOutcome = StageReady | StageHeld
 
 
 def classify(
@@ -48,20 +65,24 @@ def classify(
     return None, "low-confidence"
 
 
-def stage_valid(config: IngestConfig, classification: Classification, sha256: str) -> Path | None:
-    if destination_directory(config, classification.destination) is None:
-        return None
+def stage_valid(
+    config: IngestConfig, classification: Classification, sha256: str
+) -> StageOutcome:
+    destination_dir = destination_directory(config, classification.destination)
+    if destination_dir is None:
+        return StageHeld("invalid-destination")
     if not ensure_safe_directory(config, config.staging_dir):
-        return None
+        return StageHeld("staging-unavailable")
     try:
         staged = config.staging_dir / f"{sha256}.md"
         staged.write_text(_with_ingest_metadata(classification), encoding="utf-8")
     except OSError:
-        return None
-    if not _validate(config, staged):
+        return StageHeld("staging-write-failed")
+    validation_reason = _validation_failure_reason(config, staged)
+    if validation_reason is not None:
         staged.unlink(missing_ok=True)
-        return None
-    return staged
+        return StageHeld(validation_reason)
+    return StageReady(staged, destination_dir)
 
 
 def _with_ingest_metadata(classification: Classification) -> str:
@@ -136,7 +157,7 @@ def recover_pending(config: IngestConfig, connection: sqlite3.Connection) -> Non
             delete_pending(connection, sha256)
 
 
-def _validate(config: IngestConfig, staged: Path) -> bool:
+def _validation_failure_reason(config: IngestConfig, staged: Path) -> str | None:
     environment = dict(os.environ)
     environment["UV_CACHE_DIR"] = str(config.state_dir / "uv-cache")
     try:
@@ -148,8 +169,24 @@ def _validate(config: IngestConfig, staged: Path) -> bool:
             text=True,
         )
     except (OSError, UnicodeError):
-        return False
-    return completed.returncode == 0 and completed.stdout.startswith("PASS ")
+        return "quality:validator-unavailable"
+    if completed.returncode == 0 and completed.stdout.startswith("PASS "):
+        return None
+    issue = next(
+        (matched.group(1) for line in completed.stderr.splitlines() if (matched := VALIDATOR_ISSUE.match(line))),
+        "",
+    )
+    return _quality_reason(issue)
+
+
+def _quality_reason(issue: str) -> str:
+    if issue == "insufficient-source-for-quality-contract":
+        return issue
+    if issue == "frontmatter.boundary":
+        return "quality:source-boundary"
+    if issue:
+        return f"quality:{issue}"
+    return "quality:validation-failed"
 
 
 def _published_hash_matches(destination_dir: Path, title: str, output_hash: str) -> bool:

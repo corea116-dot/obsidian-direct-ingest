@@ -1,0 +1,4 @@
+{
+  "scenario": "external document has no source URL",
+  "baseline": {"exit_code": 1, "issue_codes": ["metadata.url"]}
+}

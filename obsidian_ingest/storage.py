@@ -1,13 +1,25 @@
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from .models import CaptureOrigin
+
 URL_PATTERN = re.compile(r"https?://[^\s<>()\[\]{}\"']+")
+
+
+@dataclass(frozen=True, slots=True)
+class PendingCapturePostflight:
+    note_path: str
+    capture_origin: CaptureOrigin
+    reason: str
+    updated_at: str
 
 
 def normalize_url(raw_url: str) -> str:
@@ -42,9 +54,22 @@ def urls_in_text(text: str) -> frozenset[str]:
 @contextmanager
 def open_database(path: Path) -> Generator[sqlite3.Connection]:
     """Yield an initialized SQLite connection and close it deterministically."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+    path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    directory_descriptor = os.open(
+        path.parent,
+        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+    )
+    file_descriptor: int | None = None
     try:
+        os.fchmod(directory_descriptor, 0o700)
+        file_descriptor = os.open(
+            path.name,
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+            mode=0o600,
+            dir_fd=directory_descriptor,
+        )
+        os.fchmod(file_descriptor, 0o600)
+        connection = sqlite3.connect(path)
         connection.execute(
             "CREATE TABLE IF NOT EXISTS processed_sources (sha256 TEXT PRIMARY KEY, status TEXT NOT NULL)"
         )
@@ -57,6 +82,11 @@ def open_database(path: Path) -> Generator[sqlite3.Connection]:
         connection.execute(
             "CREATE TABLE IF NOT EXISTS pending_promotions (sha256 TEXT PRIMARY KEY, source_path TEXT NOT NULL, archive_path TEXT NOT NULL, staged_path TEXT NOT NULL, destination TEXT NOT NULL, title TEXT NOT NULL, output_hash TEXT NOT NULL DEFAULT '')"
         )
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS pending_capture_postflights ("
+            "note_path TEXT PRIMARY KEY, capture_origin TEXT NOT NULL, "
+            "reason TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
         columns = {
             str(row[1]) for row in connection.execute("PRAGMA table_info(pending_promotions)")
         }
@@ -64,10 +94,15 @@ def open_database(path: Path) -> Generator[sqlite3.Connection]:
             connection.execute(
                 "ALTER TABLE pending_promotions ADD COLUMN output_hash TEXT NOT NULL DEFAULT ''"
             )
-        yield connection
-        connection.commit()
+        try:
+            yield connection
+            connection.commit()
+        finally:
+            connection.close()
     finally:
-        connection.close()
+        if file_descriptor is not None:
+            os.close(file_descriptor)
+        os.close(directory_descriptor)
 
 
 def source_is_processed(connection: sqlite3.Connection, sha256: str) -> bool:
@@ -138,3 +173,67 @@ def pending_promotions(connection: sqlite3.Connection) -> tuple[tuple[str, ...],
 def delete_pending(connection: sqlite3.Connection, sha256: str) -> None:
     """Remove a recovery record only after publish or source restoration succeeds."""
     connection.execute("DELETE FROM pending_promotions WHERE sha256 = ?", (sha256,))
+
+
+def record_capture_postflight_pending(
+    connection: sqlite3.Connection,
+    note_path: Path,
+    capture_origin: CaptureOrigin,
+    reason: str,
+    updated_at: str,
+) -> None:
+    connection.execute(
+        "INSERT INTO pending_capture_postflights "
+        "(note_path, capture_origin, reason, updated_at) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(note_path) DO UPDATE SET "
+        "capture_origin=excluded.capture_origin, reason=excluded.reason, "
+        "updated_at=excluded.updated_at",
+        (str(note_path), capture_origin.value, reason, updated_at),
+    )
+
+
+def pending_capture_postflights(
+    connection: sqlite3.Connection,
+) -> tuple[PendingCapturePostflight, ...]:
+    rows = connection.execute(
+        "SELECT note_path, capture_origin, reason, updated_at "
+        "FROM pending_capture_postflights ORDER BY note_path"
+    ).fetchall()
+    return tuple(
+        PendingCapturePostflight(
+            note_path=str(row[0]),
+            capture_origin=CaptureOrigin(str(row[1])),
+            reason=str(row[2]),
+            updated_at=str(row[3]),
+        )
+        for row in rows
+    )
+
+
+def clear_capture_postflight_pending(
+    connection: sqlite3.Connection,
+    note_path: Path,
+) -> None:
+    connection.execute("DELETE FROM pending_capture_postflights WHERE note_path = ?", (str(note_path),))
+
+
+def persist_capture_postflight_pending(
+    database: Path,
+    note_path: Path,
+    capture_origin: CaptureOrigin,
+    reason: str,
+    updated_at: str,
+) -> None:
+    with open_database(database) as connection:
+        record_capture_postflight_pending(
+            connection,
+            note_path,
+            capture_origin,
+            reason,
+            updated_at,
+        )
+
+
+def remove_capture_postflight_pending(database: Path, note_path: Path) -> None:
+    with open_database(database) as connection:
+        clear_capture_postflight_pending(connection, note_path)

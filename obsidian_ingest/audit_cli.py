@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import assert_never
+
+from obsidian_ingest.audit import (
+    AccessEvent,
+    ChangeEvent,
+    ErrorEvent,
+    append_access_event,
+    append_change_event,
+    append_error_event,
+)
+
+
+class AuditCommand(StrEnum):
+    ACCESS = "audit-access"
+    CHANGE = "audit-change"
+    ERROR = "audit-error"
+
+
+def run_audit_command(arguments: argparse.Namespace) -> int:
+    now = datetime.now(UTC)
+    vault = arguments.vault.resolve()
+    command = AuditCommand(arguments.command)
+    match command:
+        case AuditCommand.ACCESS:
+            path = append_access_event(
+                vault,
+                AccessEvent(
+                    now,
+                    arguments.session_id,
+                    arguments.query,
+                    arguments.candidates,
+                    tuple(arguments.selected),
+                    arguments.duration_ms,
+                    arguments.fallback_used,
+                    arguments.result,
+                ),
+            )
+        case AuditCommand.CHANGE:
+            path = append_change_event(
+                vault,
+                ChangeEvent(
+                    now,
+                    arguments.session_id,
+                    arguments.action,
+                    arguments.target,
+                    arguments.reason,
+                    arguments.before_hash,
+                    arguments.after_hash,
+                    arguments.result,
+                ),
+            )
+        case AuditCommand.ERROR:
+            path = append_error_event(
+                vault,
+                ErrorEvent(
+                    now,
+                    arguments.session_id,
+                    arguments.operation,
+                    arguments.reason,
+                    arguments.target,
+                    arguments.retry_planned,
+                    arguments.result,
+                ),
+            )
+        case _:
+            assert_never(command)
+    print(json.dumps({"status": "ok", "log_path": str(path)}, ensure_ascii=False))
+    return 0

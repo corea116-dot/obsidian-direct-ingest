@@ -1,0 +1,7 @@
+{
+  "scenario": "direct inbox attempts to create vault governance",
+  "baseline": {
+    "exit_code": 1,
+    "issue_codes": ["semantic.direct_inbox", "semantic.trusted_capture"]
+  }
+}

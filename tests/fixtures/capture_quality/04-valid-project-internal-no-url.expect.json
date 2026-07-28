@@ -1,0 +1,4 @@
+{
+  "scenario": "valid internal project note without a URL",
+  "baseline": {"exit_code": 0, "issue_codes": []}
+}

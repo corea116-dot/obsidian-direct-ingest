@@ -1,0 +1,4 @@
+{
+  "scenario": "reference resource is routed to the know-how destination",
+  "baseline": {"exit_code": 1, "issue_codes": ["semantic.destination"]}
+}

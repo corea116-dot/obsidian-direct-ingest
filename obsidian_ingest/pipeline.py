@@ -3,14 +3,16 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import assert_never
 
-from .errors import SourceChangedError
+from .candidate_note import with_original_content
+from .errors import ExtractionError, SourceChangedError
+from .extraction import extract_to_markdown
 from .field_index import ensure_new_field
 from .file_safety import (
     FIELD_DESTINATION,
     archive_destination,
     archive_source,
-    destination_directory,
     ensure_safe_directory,
     move_no_overwrite,
     publish,
@@ -21,7 +23,7 @@ from .file_safety import (
 )
 from .file_safety import cleanup_expired as cleanup_expired
 from .models import Classifier, IngestConfig, KnowledgeRole, OutcomeStatus, ProcessOutcome
-from .promotion import classify, recover_pending, stage_valid
+from .promotion import StageHeld, StageReady, classify, recover_pending, stage_valid
 from .routing import direct_inbox_context
 from .storage import (
     delete_pending,
@@ -34,6 +36,48 @@ from .storage import (
     urls_are_known,
     urls_in_text,
 )
+
+
+def has_unseen_sources(config: IngestConfig) -> bool:
+    if not ensure_safe_directory(config, config.inbox):
+        return False
+    sources = _inbox_sources(config)
+    if not sources:
+        return False
+    with open_database(config.database) as connection:
+        for source in sources:
+            try:
+                sha256 = source_hash(source)
+            except (OSError, UnicodeError):
+                return True
+            if not source_is_held(connection, sha256) and not source_is_processed(connection, sha256):
+                return True
+    return False
+
+
+def has_inbox_sources(config: IngestConfig) -> bool:
+    return bool(_inbox_sources(config))
+
+
+def _inbox_sources(config: IngestConfig) -> tuple[Path, ...]:
+    try:
+        return tuple(
+            sorted(
+                (
+                    source
+                    for source in config.inbox.iterdir()
+                    if source.is_file() and not source.is_symlink() and not source.name.startswith(".")
+                ),
+                key=lambda source: source.name,
+            )
+        )
+    except OSError:
+        return ()
+
+
+def _cleanup_snapshot(snapshot: Path, extracted: Path) -> None:
+    snapshot.unlink(missing_ok=True)
+    extracted.unlink(missing_ok=True)
 
 
 def process_stable_sources(
@@ -49,7 +93,7 @@ def process_stable_sources(
         return ()
     outcomes: list[ProcessOutcome] = []
     stable_sources: list[Path] = []
-    for source in sorted(config.inbox.glob("*.md")):
+    for source in _inbox_sources(config):
         try:
             metadata = source.stat(follow_symlinks=False)
             if source.is_symlink() or source.name.startswith(".") or metadata.st_size == 0:
@@ -77,14 +121,23 @@ def process_stable_sources(
                 continue
             try:
                 snapshot_name = hashlib.sha256(str(source).encode("utf-8")).hexdigest()
-                snapshot = config.staging_dir / f"{snapshot_name}.source.md"
+                snapshot = config.staging_dir / f"{snapshot_name}.source{source.suffix.lower()}"
+                extracted = config.staging_dir / f"{snapshot_name}.extracted.md"
                 sha256, source_identity = source_snapshot(source, snapshot)
-                source_text = snapshot.read_text(encoding="utf-8")
             except (OSError, UnicodeError):
                 outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, "unreadable-source", None))
                 continue
             if source_is_held(connection, sha256):
-                snapshot.unlink(missing_ok=True)
+                _cleanup_snapshot(snapshot, extracted)
+                continue
+            try:
+                extraction = extract_to_markdown(snapshot, extracted, sha256, source.name)
+                source_text = extraction.markdown
+            except ExtractionError as error:
+                _cleanup_snapshot(snapshot, extracted)
+                reason = str(error) or "extraction-failed"
+                outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, reason, None))
+                record_held(connection, sha256, reason)
                 continue
             urls = urls_in_text(source_text)
             if (
@@ -94,7 +147,7 @@ def process_stable_sources(
                 or urls_are_known(connection, urls)
             ):
                 if not source_matches(source, source_identity, sha256):
-                    snapshot.unlink(missing_ok=True)
+                    _cleanup_snapshot(snapshot, extracted)
                     outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, "source-changed", None))
                     continue
                 try:
@@ -102,7 +155,7 @@ def process_stable_sources(
                         source, archive_destination(config, source, sha256), source_identity, sha256
                     )
                 except SourceChangedError:
-                    snapshot.unlink(missing_ok=True)
+                    _cleanup_snapshot(snapshot, extracted)
                     outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, "source-changed", None))
                     continue
                 except OSError:
@@ -113,34 +166,37 @@ def process_stable_sources(
                 batch_hashes.add(sha256)
                 batch_urls.update(urls)
                 outcomes.append(ProcessOutcome(source, OutcomeStatus.DUPLICATE, str(archived), None))
-                snapshot.unlink(missing_ok=True)
+                _cleanup_snapshot(snapshot, extracted)
                 continue
             routing_context = direct_inbox_context(config, source_text, now)
-            classification, hold_reason = classify(snapshot, classifier, routing_context)
+            classification, hold_reason = classify(extracted, classifier, routing_context)
             if classification is None:
-                snapshot.unlink(missing_ok=True)
+                _cleanup_snapshot(snapshot, extracted)
                 outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, hold_reason, None))
                 record_held(connection, sha256, hold_reason)
                 continue
             if classification.role is KnowledgeRole.VAULT_GOVERNANCE:
-                snapshot.unlink(missing_ok=True)
+                _cleanup_snapshot(snapshot, extracted)
                 reason = "requires-trusted-conversation-capture"
                 outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, reason, None))
                 record_held(connection, sha256, reason)
                 continue
-            staged = stage_valid(config, classification, sha256)
-            destination_dir = destination_directory(config, classification.destination)
-            if staged is None or destination_dir is None:
-                if staged is not None:
-                    staged.unlink(missing_ok=True)
-                snapshot.unlink(missing_ok=True)
-                outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, "validation-or-destination", None))
-                record_held(connection, sha256, "validation-or-destination")
-                continue
-            title = safe_title(classification.markdown, source.stem)
+            candidate = with_original_content(classification, source, sha256, extraction)
+            stage_outcome = stage_valid(config, candidate, sha256)
+            match stage_outcome:
+                case StageHeld(reason=reason):
+                    _cleanup_snapshot(snapshot, extracted)
+                    outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, reason, None))
+                    record_held(connection, sha256, reason)
+                    continue
+                case StageReady(staged=staged, destination_dir=destination_dir):
+                    pass
+                case _:
+                    assert_never(stage_outcome)
+            title = safe_title(candidate.markdown, source.stem)
             if not source_matches(source, source_identity, sha256):
                 staged.unlink(missing_ok=True)
-                snapshot.unlink(missing_ok=True)
+                _cleanup_snapshot(snapshot, extracted)
                 outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, "source-changed", None))
                 continue
             try:
@@ -148,7 +204,7 @@ def process_stable_sources(
                 output_hash = source_hash(staged)
             except OSError:
                 staged.unlink(missing_ok=True)
-                snapshot.unlink(missing_ok=True)
+                _cleanup_snapshot(snapshot, extracted)
                 outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, "archive-failed", None))
                 record_held(connection, sha256, "archive-failed")
                 continue
@@ -158,7 +214,7 @@ def process_stable_sources(
                 source,
                 archive_path,
                 staged,
-                classification.destination,
+                candidate.destination,
                 title,
                 output_hash,
             )
@@ -167,12 +223,12 @@ def process_stable_sources(
             except SourceChangedError:
                 delete_pending(connection, sha256)
                 staged.unlink(missing_ok=True)
-                snapshot.unlink(missing_ok=True)
+                _cleanup_snapshot(snapshot, extracted)
                 outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, "source-changed", None))
                 continue
             except OSError:
                 delete_pending(connection, sha256)
-                snapshot.unlink(missing_ok=True)
+                _cleanup_snapshot(snapshot, extracted)
                 outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, "archive-failed", None))
                 record_held(connection, sha256, "archive-failed")
                 continue
@@ -187,12 +243,12 @@ def process_stable_sources(
                     reason = "publish-recovery-pending"
                 outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, reason, None))
                 record_held(connection, sha256, reason)
-                snapshot.unlink(missing_ok=True)
+                _cleanup_snapshot(snapshot, extracted)
                 continue
-            if FIELD_DESTINATION.fullmatch(classification.destination) is not None:
+            if FIELD_DESTINATION.fullmatch(candidate.destination) is not None:
                 note_link = str(published.relative_to(config.vault).with_suffix(""))
-                ensure_new_field(config, classification.destination, classification.markdown, note_link)
-            snapshot.unlink(missing_ok=True)
+                ensure_new_field(config, candidate.destination, candidate.markdown, note_link)
+            _cleanup_snapshot(snapshot, extracted)
             record_processed(connection, sha256, OutcomeStatus.PROMOTED)
             delete_pending(connection, sha256)
             batch_hashes.add(sha256)

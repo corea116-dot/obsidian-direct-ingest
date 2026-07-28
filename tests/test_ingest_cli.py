@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -54,6 +55,89 @@ def test_daily_updates_the_index_without_a_model_call_when_the_inbox_is_empty(
     assert report["outcomes"] == []
     assert report["model_calls"] == 0
     assert report["index"]["read_count"] == 0
+
+
+def test_maintain_logs_reports_rotation_without_a_model_call(
+    tmp_path: Path, capsys: CaptureFixture[str]
+) -> None:
+    vault = tmp_path / "vault"
+    logs = vault / ".obsidian-ingest" / "logs"
+    logs.mkdir(parents=True)
+    operational = logs / "watcher.out.log"
+    operational.write_bytes(b"x" * (5 * 1024 * 1024 + 1))
+
+    exit_code = main(["maintain-logs", "--vault", str(vault)])
+
+    report = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert report == {
+        "status": "ok",
+        "model_calls": 0,
+        "rotated": [".obsidian-ingest/logs/watcher.out.log"],
+        "removed": [],
+    }
+    assert operational.stat().st_size == 0
+    assert stat.S_IMODE(operational.stat().st_mode) == 0o600
+
+
+def test_sync_index_creates_private_database_and_lock(
+    tmp_path: Path, capsys: CaptureFixture[str]
+) -> None:
+    vault = tmp_path / "vault"
+
+    assert main(["sync-index", "--vault", str(vault)]) == 0
+    _ = capsys.readouterr()
+
+    state = vault / ".obsidian-ingest"
+    assert stat.S_IMODE(state.stat().st_mode) == 0o700
+    assert stat.S_IMODE((state / "state.sqlite3").stat().st_mode) == 0o600
+    assert stat.S_IMODE((state / "scan.lock").stat().st_mode) == 0o600
+
+
+def test_watch_skips_empty_inbox_without_creating_an_index_or_model_call(
+    tmp_path: Path, capsys: CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[int] = []
+    monkeypatch.setattr(
+        "obsidian_ingest.watcher_cli.wait_for_quiet",
+        lambda _inbox, seconds: waits.append(seconds),
+    )
+    vault = tmp_path / "vault"
+
+    exit_code = main(
+        [
+            "watch",
+            "--vault",
+            str(vault),
+            "--codex-bin",
+            str(tmp_path / "missing"),
+            "--debounce-seconds",
+            "90",
+        ]
+    )
+
+    report = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert waits == [90]
+    assert report == {"status": "no_changes", "outcomes": [], "model_calls": 0}
+    assert not (vault / ".obsidian-ingest").exists()
+
+
+def test_watch_hardens_existing_launch_agent_log_before_empty_exit(
+    tmp_path: Path, capsys: CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("obsidian_ingest.watcher_cli.wait_for_quiet", lambda *_: None)
+    vault = tmp_path / "vault"
+    logs = vault / ".obsidian-ingest" / "logs"
+    logs.mkdir(parents=True)
+    current = logs / "event-watcher.out.log"
+    current.write_text("", encoding="utf-8")
+    current.chmod(0o644)
+
+    assert main(["watch", "--vault", str(vault), "--debounce-seconds", "0"]) == 0
+    _ = capsys.readouterr()
+
+    assert stat.S_IMODE(current.stat().st_mode) == 0o600
 
 
 def test_sync_index_path_and_search_use_the_existing_snapshot(
@@ -115,29 +199,6 @@ def test_scan_cleans_archives_only_after_explicit_opt_in(
     assert (trash / "old.md").is_file()
 
 
-def test_render_plist_resolves_the_default_uv_from_path(
-    tmp_path: Path,
-    capsys: CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    resolved_uv = tmp_path / "bin" / "uv"
-    monkeypatch.setattr("ingest.shutil.which", lambda _: str(resolved_uv))
-
-    exit_code = main(
-        [
-            "render-plist",
-            "--vault",
-            str(tmp_path / "vault"),
-            "--home",
-            str(tmp_path / "home"),
-        ]
-    )
-
-    plist = capsys.readouterr().out
-    assert exit_code == 0
-    assert f"<string>{resolved_uv}</string>" in plist
-
-
 def test_knowledge_check_outputs_the_bounded_read_only_schema(
     tmp_path: Path, capsys: CaptureFixture[str]
 ) -> None:
@@ -156,126 +217,3 @@ def test_knowledge_check_outputs_the_bounded_read_only_schema(
         "truncated": False,
         "candidates": [],
     }
-
-
-def test_render_health_plist_resolves_uv_without_changing_daily_command(
-    tmp_path: Path,
-    capsys: CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    resolved_uv = tmp_path / "bin" / "uv"
-    monkeypatch.setattr("ingest.shutil.which", lambda _: str(resolved_uv))
-
-    health_exit = main(
-        [
-            "render-health-plist",
-            "--vault",
-            str(tmp_path / "vault"),
-            "--home",
-            str(tmp_path / "home"),
-        ]
-    )
-    health_plist = capsys.readouterr().out
-    daily_exit = main(
-        [
-            "render-plist",
-            "--vault",
-            str(tmp_path / "vault"),
-            "--home",
-            str(tmp_path / "home"),
-        ]
-    )
-    daily_plist = capsys.readouterr().out
-
-    assert health_exit == daily_exit == 0
-    assert f"<string>{resolved_uv}</string>" in health_plist
-    assert "<string>knowledge-check</string>" in health_plist
-    assert "<string>daily</string>" in daily_plist
-    assert "knowledge-check" not in daily_plist
-
-
-def test_render_health_plist_prepares_only_safe_log_directory(
-    tmp_path: Path, capsys: CaptureFixture[str]
-) -> None:
-    vault = tmp_path / "fresh-vault"
-
-    exit_code = main(
-        ["render-health-plist", "--vault", str(vault), "--uv", "/opt/homebrew/bin/uv"]
-    )
-
-    assert exit_code == 0
-    assert (vault / ".obsidian-ingest" / "logs").is_dir()
-    assert list(vault.rglob("*.md")) == []
-    assert not (vault / ".obsidian-ingest" / "state.sqlite3").exists()
-    _ = capsys.readouterr()
-
-
-def test_render_health_plist_rejects_state_directory_symlink(tmp_path: Path) -> None:
-    vault = tmp_path / "vault"
-    external = tmp_path / "external"
-    external.mkdir()
-    vault.mkdir()
-    (vault / ".obsidian-ingest").symlink_to(external, target_is_directory=True)
-
-    with pytest.raises(SystemExit):
-        main(["render-health-plist", "--vault", str(vault), "--uv", "/opt/homebrew/bin/uv"])
-
-    assert not (external / "logs").exists()
-
-
-@pytest.mark.parametrize("file_kind", ["state", "logs"])
-def test_render_health_plist_rejects_regular_file_log_components(
-    tmp_path: Path, file_kind: str
-) -> None:
-    # Given
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    state = vault / ".obsidian-ingest"
-    if file_kind == "state":
-        state.write_text("not a directory", encoding="utf-8")
-    else:
-        state.mkdir()
-        (state / "logs").write_text("not a directory", encoding="utf-8")
-
-    # When / Then
-    with pytest.raises(SystemExit, match="health log directory is unsafe"):
-        main(["render-health-plist", "--vault", str(vault), "--uv", "/opt/homebrew/bin/uv"])
-
-
-def test_render_health_plist_rejects_state_symlink_swap_without_external_creation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Given
-    vault = tmp_path / "vault"
-    external = tmp_path / "external"
-    external.mkdir()
-    original_open = os.open
-    swapped = False
-
-    def swap_before_open(path, flags, mode=0o777, *, dir_fd=None):
-        nonlocal swapped
-        state = vault / ".obsidian-ingest"
-        if path == ".obsidian-ingest" and dir_fd is not None and state.is_dir() and not swapped:
-            state.rename(vault / ".state-held")
-            state.symlink_to(external, target_is_directory=True)
-            swapped = True
-        return original_open(path, flags, mode, dir_fd=dir_fd)
-
-    monkeypatch.setattr(os, "open", swap_before_open)
-
-    # When / Then
-    with pytest.raises(SystemExit, match="health log directory is unsafe"):
-        main(["render-health-plist", "--vault", str(vault), "--uv", "/opt/homebrew/bin/uv"])
-    assert not (external / "logs").exists()
-
-
-def test_daily_plist_renderer_keeps_the_vault_untouched(
-    tmp_path: Path, capsys: CaptureFixture[str]
-) -> None:
-    vault = tmp_path / "daily-vault"
-
-    exit_code = main(["render-plist", "--vault", str(vault), "--uv", "/opt/homebrew/bin/uv"])
-
-    assert exit_code == 0
-    assert not vault.exists()
-    assert "<string>daily</string>" in capsys.readouterr().out

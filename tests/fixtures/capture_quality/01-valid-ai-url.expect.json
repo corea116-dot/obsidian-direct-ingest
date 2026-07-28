@@ -1,0 +1,4 @@
+{
+  "scenario": "valid AI note with an external URL",
+  "baseline": {"exit_code": 0, "issue_codes": []}
+}

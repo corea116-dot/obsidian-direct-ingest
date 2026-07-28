@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, TypedDict
 
 if TYPE_CHECKING:
     from .routing import RoutingContext
@@ -30,6 +30,23 @@ class CaptureOrigin(StrEnum):
 
     DIRECT_INBOX = "direct-inbox"
     TRUSTED_CONVERSATION = "trusted-conversation"
+
+
+class CapturePostflightState(StrEnum):
+    SEARCHABLE = "searchable"
+    SAVED_INDEX_PENDING = "saved-index-pending"
+    HELD = "held"
+
+
+class CaptureAction(StrEnum):
+    CREATE = "create"
+    UPDATE = "update"
+
+
+class CaptureAuditStatus(StrEnum):
+    RECORDED = "recorded"
+    NOT_REQUIRED = "not-required"
+    PENDING = "pending"
 
 
 class OutcomeStatus(StrEnum):
@@ -104,3 +121,47 @@ class ProcessOutcome:
     status: OutcomeStatus
     reason: str
     published: Path | None
+
+
+@dataclass(frozen=True, slots=True)
+class CapturePostflightResult:
+    path: Path
+    capture_origin: CaptureOrigin
+    state: CapturePostflightState
+    issue_codes: tuple[str, ...]
+    future_query: str
+    rank: int | None
+    top_paths: tuple[str, ...]
+    index_error_count: int
+    pending_recorded: bool
+
+
+class CapturePostflightPayload(TypedDict):
+    path: str
+    capture_origin: str
+    state: str
+    issue_codes: list[str]
+    future_query: str
+    rank: int | None
+    top_paths: list[str]
+    index_error_count: int
+    pending_recorded: bool
+    audit_status: str
+    audit_pending: bool
+    audit_log_path: str | None
+
+
+class CaptureAuditPayload(TypedDict):
+    audit_status: str
+    audit_pending: bool
+    audit_log_path: str | None
+
+
+class ProcessOutcomePayload(TypedDict):
+    source: str
+    status: str
+    reason: str
+    published: str | None
+    audit_status: str
+    audit_pending: bool
+    audit_log_path: str | None

@@ -1,0 +1,21 @@
+{
+  "scenario": "malformed frontmatter with missing required metadata",
+  "baseline": {
+    "exit_code": 1,
+    "issue_codes": [
+      "body.reuse",
+      "body.search_card",
+      "frontmatter.syntax",
+      "links.root_hub",
+      "metadata.capabilities",
+      "metadata.content_coverage",
+      "metadata.domain",
+      "metadata.keywords",
+      "metadata.source_type",
+      "metadata.source_verification",
+      "metadata.status",
+      "metadata.tools",
+      "metadata.use_when"
+    ]
+  }
+}

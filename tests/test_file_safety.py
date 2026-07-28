@@ -126,3 +126,19 @@ def test_moves_expired_archive_to_configured_trash_without_permanent_delete(tmp_
     assert moved == (trash / "old.md",)
     assert not archived.exists()
     assert (trash / "old.md").read_text(encoding="utf-8") == "old"
+
+
+def test_moves_expired_non_markdown_archive_to_trash(tmp_path: Path) -> None:
+    now = datetime(2026, 7, 26, tzinfo=UTC)
+    config = config_for(tmp_path)
+    config.archive_dir.mkdir(parents=True, exist_ok=True)
+    archived = config.archive_dir / "old.pdf"
+    archived.write_bytes(b"%PDF")
+    timestamp = (now - timedelta(days=31)).timestamp()
+    os.utime(archived, (timestamp, timestamp))
+    trash = tmp_path / "Trash"
+
+    moved = cleanup_expired(config, now, trash)
+
+    assert moved == (trash / "old.pdf",)
+    assert (trash / "old.pdf").read_bytes() == b"%PDF"

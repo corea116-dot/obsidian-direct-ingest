@@ -16,10 +16,20 @@ import argparse
 import json
 import os
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 
-def _default_config() -> Path:
+@dataclass(frozen=True, slots=True)
+class ConfigResolutionError(Exception):
+    code: str
+    detail: str
+
+    def __str__(self) -> str:
+        return f"{self.code}: {self.detail}"
+
+
+def config_path() -> Path:
     override = os.environ.get("OBSIDIAN_INGEST_CONFIG")
     if override:
         return Path(override).expanduser()
@@ -29,20 +39,29 @@ def _default_config() -> Path:
 
 
 def resolve_config(path: Path) -> dict[str, str]:
-    with path.open("rb") as config_file:
-        values = tomllib.load(config_file)
+    try:
+        with path.open("rb") as config_file:
+            values = tomllib.load(config_file)
+    except FileNotFoundError as error:
+        raise ConfigResolutionError("config.missing", str(path)) from error
+    except PermissionError as error:
+        raise ConfigResolutionError("config.unreadable", str(path)) from error
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigResolutionError("config.invalid", str(error)) from error
     vault_value = values.get("vault")
     repository_value = values.get("repository")
     if not isinstance(vault_value, str) or not isinstance(repository_value, str):
-        raise ValueError("config.toml에는 vault와 repository 문자열이 필요합니다.")
+        raise ConfigResolutionError(
+            "config.invalid", "vault and repository must be strings"
+        )
     vault = Path(vault_value).expanduser().resolve()
     repository = Path(repository_value).expanduser().resolve()
     ingest = repository / "ingest.py"
     validator = repository / "scripts" / "validate_knowledge_note.py"
     if not vault.is_dir():
-        raise FileNotFoundError(f"볼트를 찾을 수 없습니다: {vault}")
+        raise ConfigResolutionError("vault.invalid", str(vault))
     if not ingest.is_file() or not validator.is_file():
-        raise FileNotFoundError(f"공개 프로젝트 파일을 찾을 수 없습니다: {repository}")
+        raise ConfigResolutionError("repository.invalid", str(repository))
     return {
         "config": str(path.resolve()),
         "vault": str(vault),
@@ -54,12 +73,17 @@ def resolve_config(path: Path) -> dict[str, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", type=Path, default=_default_config())
+    parser.add_argument("--config", type=Path, default=config_path())
     arguments = parser.parse_args()
     try:
         payload = resolve_config(arguments.config)
-    except (OSError, ValueError) as error:
-        print(json.dumps({"status": "error", "message": str(error)}, ensure_ascii=False))
+    except ConfigResolutionError as error:
+        print(
+            json.dumps(
+                {"status": "error", "code": error.code, "message": error.detail},
+                ensure_ascii=False,
+            )
+        )
         return 1
     print(json.dumps({"status": "ok", **payload}, ensure_ascii=False))
     return 0

@@ -1,0 +1,5 @@
+{
+  "scenario": "core search-card fields are filled with the evidence-free placeholder 해당 없음",
+  "baseline": {"exit_code": 0, "issue_codes": []},
+  "quality_contract_code": "insufficient-source-for-quality-contract"
+}

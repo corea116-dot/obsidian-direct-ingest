@@ -54,9 +54,24 @@ uv run --script <ingest> search --vault <vault> --include-system --routing "<que
 - `synthesis-eligible`: 같은 분야·프로젝트·지식 역할의 신뢰된 AI 관리 대표 노트가 정확히 하나일 때만 `no-change`, `propose`, `update-one` 중 하나를 선택합니다.
 - `defer`: 후보가 여러 개이거나 결론이 충돌하거나 검증 수준이 낮거나 사용자 작성 노트가 대상이면 기존 노트를 수정하지 않고 한 가지 질문을 합니다.
 - `update-one`은 대표 노트 한 개만 수정합니다.
-- 직접 수신함과 watcher는 create-or-hold만 수행하며 기존 노트를 병합하거나 수정하지 않습니다.
+- 직접 저장은 `source_type`과 독립적으로 `capture_origin: trusted-conversation`을 사용합니다.
+- 직접 수신함과 watcher는 `capture_origin: direct-inbox`의 create-or-hold만 수행하며 기존 노트를 병합·업데이트하거나 vault-governance 노트를 만들지 않습니다.
 
 세부 저장·검증 순서는 [[자료 등록 절차]]를 따릅니다.
+
+## 공통 저장 완료 계약
+
+직접 저장과 Raw는 같은 검색·재사용 품질 계약 및 `searchable|saved-index-pending|held` 상태를 사용하지만 수정 권한은 공유하지 않습니다.
+
+```text
+uv run --script <ingest> verify-capture --vault <vault> --path <absolute-note-path> --capture-origin trusted-conversation
+```
+
+- `searchable`: 품질 검증, 단일 경로 색인, 미래 검색어 top 3 재발견이 모두 성공
+- `saved-index-pending`: 노트는 저장됐지만 색인 또는 재발견 복구가 필요
+- `held`: 품질이나 권한 문제로 저장 완료 처리 불가
+
+직접 저장의 제한형 `new-save|synthesis-eligible|defer`와 최대 한 개 `update-one` 규칙은 유지됩니다. Raw `direct-inbox`는 create-or-hold만 가능하고 병합·업데이트·vault-governance 권한이 없습니다.
 
 ## 읽기 전용 지식 건강 점검
 

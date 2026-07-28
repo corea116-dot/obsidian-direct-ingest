@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from obsidian_ingest.note_validation import validate_text
 from tests.helpers import VALID_AI_NOTE
 
@@ -71,6 +73,42 @@ def test_missing_retrieval_metadata_and_placeholders_fail() -> None:
 
     assert "metadata.keywords" in keyword_codes
     assert "body.placeholder" in placeholder_codes
+
+
+@pytest.mark.parametrize(
+    ("existing", "replacement"),
+    (
+        (
+            "- **한 줄 결론:** 배포 전 필수 항목을 빠짐없이 확인한다.",
+            "- **한 줄 결론:** 미확인",
+        ),
+        ("- **사용 시점:** 운영 배포 직전", "- **사용 시점:** {{사용 시점}}"),
+        ("- **할 수 있는 일:** 배포 누락 방지", "- **할 수 있는 일:** 근거 없음"),
+        ("- **입력 → 출력:** 변경 사항 → 점검 결과", "- **입력 → 출력:**"),
+        (
+            "- **주의·제약:** 프로젝트별 추가 항목은 별도 확인한다.",
+            "- **주의·제약:** TBD",
+        ),
+    ),
+)
+def test_evidence_free_core_search_card_fields_fail_with_quality_contract_code(
+    existing: str, replacement: str
+) -> None:
+    note = VALID_GENERAL_NOTE.replace(existing, replacement)
+
+    issue_codes = {
+        issue.code for issue in validate_text(Path("evidence-free.md"), note).issues
+    }
+
+    assert "insufficient-source-for-quality-contract" in issue_codes
+
+
+def test_optional_search_card_fields_may_explicitly_say_none() -> None:
+    note = VALID_GENERAL_NOTE.replace(
+        "- **관련 프로젝트:** 공통", "- **관련 프로젝트:** 해당 없음"
+    )
+
+    assert validate_text(Path("optional-none.md"), note).is_valid
 
 
 def test_validator_cli_rejects_an_invalid_note(tmp_path: Path) -> None:
