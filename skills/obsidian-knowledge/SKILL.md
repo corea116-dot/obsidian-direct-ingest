@@ -85,7 +85,7 @@ Save only when the user explicitly asks to capture, store, update, or manage Obs
    ```
 
 15. Parse its JSON state and audit fields. `searchable` means the note passed the shared quality contract, the one path was indexed, and a bounded future query rediscovered it. `saved-index-pending` means the note bytes are saved but searchability still needs recovery. `held` means the quality or authorization gate failed. `audit_pending` reports only audit append availability.
-16. Report the saved path and state. Claim a searchable completed save only for `searchable`; report the concrete issue codes for `saved-index-pending` or `held`.
+16. In the final user response, report the exact vault-relative path and state for every created or updated note (for example, `저장 위치: AI 도구/example.md`). Report the path even when the state is `saved-index-pending` or `held`; do not present only a parent folder. Claim a searchable completed save only for `searchable`; report the concrete issue codes for `saved-index-pending` or `held`.
 
 The direct-save and Raw paths share the same quality contract and the states `searchable`, `saved-index-pending`, and `held`, but not the same authority. Direct saves use `trusted-conversation` and retain bounded `new-save|synthesis-eligible|defer` plus max-one `update-one`. Raw scanner/watcher saves use `direct-inbox`, remain create-or-hold, and cannot merge, update, synthesize, or create vault-governance notes.
 
