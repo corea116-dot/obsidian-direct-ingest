@@ -164,7 +164,7 @@ def test_development_project_path_rejects_external_or_unregistered_metadata(
 
 def test_non_development_note_cannot_use_a_development_project_path(tmp_path: Path) -> None:
     vault = tmp_path / "vault"
-    path = vault / "개발" / "프로젝트" / "ai-note.md"
+    path = Path("개발") / "프로젝트" / "ai-note.md"
     ai_note = VALID_AI_NOTE.replace("domain: ai", "domain: ai\ndestination: 개발/프로젝트")
 
     issue_codes = {

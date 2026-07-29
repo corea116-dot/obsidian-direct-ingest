@@ -4,6 +4,7 @@ import json
 import stat
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -171,11 +172,25 @@ def test_routing_change_command_requires_all_routing_fields(
             "수신함/직접 추가/opencodex.md",
             "--reason",
             "external-tool-routes-to-development-tools",
+            "--registry-match",
+            "false",
+            "--routing-rule",
+            "  ",
+            "--requested-destination",
+            "\t",
+            "--final-destination",
+            " ",
         ]
     )
 
     assert exit_code == 2
-    assert json.loads(capsys.readouterr().err)["issue"] == "route-fields-required"
+    error = json.loads(capsys.readouterr().err)
+    assert error["issue"] == "route-fields-required"
+    assert set(error["missing"]) == {
+        "routing_rule",
+        "requested_destination",
+        "final_destination",
+    }
     assert not (vault / ".obsidian-ingest" / "logs").exists()
 
 
@@ -190,10 +205,31 @@ def test_audit_rejects_incomplete_internal_routing_event(tmp_path: Path) -> None
         "external-tool-routes-to-development-tools",
         "",
         "",
+        registry_match=False,
+        routing_rule=" ",
+        requested_destination="\t",
+        final_destination=" ",
     )
 
     with pytest.raises(audit.AuditValueError):
         audit.append_change_event(vault, event)
+
+    wrong_registry_type = audit.ChangeEvent(
+        datetime(2026, 7, 29, tzinfo=UTC),
+        "",
+        "route",
+        "수신함/직접 추가/opencodex.md",
+        "external-tool-routes-to-development-tools",
+        "",
+        "",
+        registry_match=cast(bool, "false"),
+        routing_rule="external-tool",
+        requested_destination="개발/프로젝트",
+        final_destination="개발/도구",
+    )
+
+    with pytest.raises(audit.AuditValueError):
+        audit.append_change_event(vault, wrong_registry_type)
 
 
 def test_cleanup_uses_stream_specific_retention_and_ignores_symlinks(

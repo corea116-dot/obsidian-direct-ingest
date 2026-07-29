@@ -155,22 +155,26 @@ def append_change_event(vault: Path, event: ChangeEvent) -> Path:
     }
     if event.action == "route":
         payload["registry_match"] = event.registry_match is True
-        payload["routing_rule"] = _summary(event.routing_rule, 80)
-        payload["requested_destination"] = _summary(event.requested_destination, 80)
-        payload["final_destination"] = _summary(event.final_destination, 80)
+        payload["routing_rule"] = _summary(event.routing_rule.strip(), 80)
+        payload["requested_destination"] = _summary(event.requested_destination.strip(), 80)
+        payload["final_destination"] = _summary(event.final_destination.strip(), 80)
     return _append_event(vault, event.occurred_at, "changes", payload)
 
 
 def _validate_routing_event(event: ChangeEvent) -> None:
     if (
-        event.registry_match is None
-        or not event.routing_rule
-        or not event.requested_destination
-        or not event.final_destination
+        not isinstance(event.registry_match, bool)
+        or not _routing_text(event.routing_rule)
+        or not _routing_text(event.requested_destination)
+        or not _routing_text(event.final_destination)
     ):
         raise AuditValueError(
             "route events require registry_match, routing_rule, requested_destination, and final_destination"
         )
+
+
+def _routing_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
 
 
 def append_error_event(vault: Path, event: ErrorEvent) -> Path:

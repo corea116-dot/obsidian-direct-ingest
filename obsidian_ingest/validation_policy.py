@@ -335,7 +335,9 @@ def _published_relative(vault: Path, note_path: Path | None) -> Path | None:
     if note_path is None:
         return None
     try:
-        relative = note_path.resolve(strict=False).relative_to(vault.resolve())
+        vault_root = vault.resolve()
+        candidate = note_path if note_path.is_absolute() else vault_root / note_path
+        relative = candidate.resolve(strict=False).relative_to(vault_root)
     except (OSError, ValueError):
         return None
     if relative.parts[:1] == (".obsidian-ingest",):

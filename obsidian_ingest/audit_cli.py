@@ -96,10 +96,14 @@ def run_audit_command(arguments: argparse.Namespace) -> int:
 def _missing_routing_fields(arguments: argparse.Namespace) -> list[str]:
     if arguments.action != "route":
         return []
+    missing = [] if arguments.registry_match in {"true", "false"} else ["registry_match"]
     values = {
-        "registry_match": arguments.registry_match,
         "routing_rule": arguments.routing_rule,
         "requested_destination": arguments.requested_destination,
         "final_destination": arguments.final_destination,
     }
-    return [name for name, value in values.items() if not value]
+    return [*missing, *(name for name, value in values.items() if not _routing_text(value))]
+
+
+def _routing_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
