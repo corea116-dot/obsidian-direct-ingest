@@ -5,8 +5,8 @@ from pathlib import Path
 from obsidian_ingest.development_routing import resolve_development_routing
 from obsidian_ingest.models import Classification, Confidence
 from obsidian_ingest.note_validation import parse_frontmatter
-from obsidian_ingest.promotion import StageReady, stage_valid
-from tests.helpers import config_for
+from obsidian_ingest.promotion import StageHeld, StageReady, stage_valid
+from tests.helpers import VALID_AI_NOTE, config_for
 
 VALID_GENERAL_NOTE = """\
 ---
@@ -154,3 +154,17 @@ def test_stage_uses_final_tool_destination_not_model_destination(tmp_path: Path)
     staged = outcome.staged.read_text(encoding="utf-8")
     assert "requested_destination: 개발/프로젝트" in staged
     assert "destination: 개발/도구" in staged
+
+
+def test_stage_holds_a_non_development_note_that_requests_a_project_path(tmp_path: Path) -> None:
+    config = config_for(tmp_path)
+    classification = Classification(
+        "개발/프로젝트", VALID_AI_NOTE, Confidence.HIGH, "model requested project"
+    )
+
+    outcome = stage_valid(config, classification, "e" * 64)
+
+    assert isinstance(outcome, StageHeld)
+    assert outcome.reason == "routing:non-development-cannot-use-development-destination"
+    assert outcome.decision is not None
+    assert outcome.decision.final_destination is None

@@ -30,6 +30,14 @@ def resolve_development_routing(
 ) -> RoutingDecision:
     requested = requested_destination.strip()
     if frontmatter.scalar("domain") != "development":
+        if requested == "개발" or requested.startswith("개발/"):
+            return RoutingDecision(
+                False,
+                "non-development-development-destination",
+                requested,
+                None,
+                "non-development-cannot-use-development-destination",
+            )
         return RoutingDecision(
             False,
             "non-development",

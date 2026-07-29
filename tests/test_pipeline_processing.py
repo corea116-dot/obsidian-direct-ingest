@@ -6,9 +6,12 @@ from pathlib import Path
 import pytest
 
 from obsidian_ingest import pipeline
+from obsidian_ingest.audit import AuditPathError
+from obsidian_ingest.development_routing import RoutingDecision
 from obsidian_ingest.indexing import sync_index
 from obsidian_ingest.models import Classification, Confidence, KnowledgeRole
 from obsidian_ingest.pipeline import process_stable_sources
+from obsidian_ingest.promotion import StageReady
 from obsidian_ingest.routing import RoutingContext
 from tests.helpers import VALID_AI_NOTE, StubClassifier, config_for, write_stable_source
 
@@ -28,6 +31,44 @@ def test_promotes_valid_note_and_archives_source_when_confident_result(tmp_path:
     assert not source.exists()
     assert len(list(config.archive_dir.glob("*.md"))) == 1
     assert classifier.reasoning_efforts == ["medium"]
+
+
+def test_holds_before_archive_or_publish_when_routing_audit_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime(2026, 7, 29, tzinfo=UTC)
+    config = config_for(tmp_path)
+    source = write_stable_source(config, "tool.md", "https://example.com/tool", now)
+    decision = RoutingDecision(
+        False,
+        "external-tool",
+        "개발/프로젝트",
+        "개발/도구",
+        "external-tool-routes-to-development-tools",
+    )
+
+    def ready_stage(_config, _classification, sha256: str):
+        staged = config.staging_dir / f"{sha256}.md"
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        staged.write_text(VALID_AI_NOTE, encoding="utf-8")
+        return StageReady(staged, config.vault / "개발" / "도구", decision)
+
+    def fail_audit(*_args, **_kwargs):
+        raise AuditPathError("audit unavailable")
+
+    monkeypatch.setattr(pipeline, "stage_valid", ready_stage)
+    monkeypatch.setattr(pipeline, "append_change_event", fail_audit)
+
+    outcomes = process_stable_sources(
+        config,
+        StubClassifier([Classification("AI 도구", VALID_AI_NOTE, Confidence.HIGH, "clear")]),
+        now,
+    )
+
+    assert [outcome.reason for outcome in outcomes] == ["routing-audit-failed"]
+    assert source.is_file()
+    assert not list(config.archive_dir.glob("*.md"))
+    assert not (config.vault / "개발" / "도구").exists()
 
 
 def test_promotes_text_source_through_markdown_extraction_and_preserves_original(

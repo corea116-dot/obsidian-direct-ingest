@@ -153,6 +153,49 @@ def test_routing_change_log_records_registry_decision_fields(
     assert event["final_destination"] == "개발/도구"
 
 
+def test_routing_change_command_requires_all_routing_fields(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+
+    exit_code = main(
+        [
+            "audit-change",
+            "--vault",
+            str(vault),
+            "--action",
+            "route",
+            "--target",
+            "수신함/직접 추가/opencodex.md",
+            "--reason",
+            "external-tool-routes-to-development-tools",
+        ]
+    )
+
+    assert exit_code == 2
+    assert json.loads(capsys.readouterr().err)["issue"] == "route-fields-required"
+    assert not (vault / ".obsidian-ingest" / "logs").exists()
+
+
+def test_audit_rejects_incomplete_internal_routing_event(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    event = audit.ChangeEvent(
+        datetime(2026, 7, 29, tzinfo=UTC),
+        "",
+        "route",
+        "수신함/직접 추가/opencodex.md",
+        "external-tool-routes-to-development-tools",
+        "",
+        "",
+    )
+
+    with pytest.raises(audit.AuditValueError):
+        audit.append_change_event(vault, event)
+
+
 def test_cleanup_uses_stream_specific_retention_and_ignores_symlinks(
     tmp_path: Path,
 ) -> None:

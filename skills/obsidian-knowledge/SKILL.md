@@ -104,7 +104,7 @@ For a development note, read `<vault>/지식 시스템/사용자 프로젝트 �
    uv run --script <ingest> migrate-development-projects --vault <vault>
    ```
 
-   Review `current_path`, `planned_path`, `reason`, and `metadata_changes`; use `--apply` only after that report. Routing audit events must retain `registry_match`, `routing_rule`, `requested_destination`, `final_destination`, and `reason`.
+   Review `current_path`, `planned_path`, `reason`, and `metadata_changes`; use `--apply` only after that report. Every routing audit event must contain `registry_match`, `routing_rule`, `requested_destination`, `final_destination`, and `reason`. If that pre-publication audit append fails, hold the direct-inbox source before archive or publication.
 
 ## Knowledge health check
 

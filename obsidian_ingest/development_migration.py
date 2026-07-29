@@ -181,7 +181,7 @@ def _metadata_changes(
         frontmatter.scalar("ownership") == "user"
         and project_id in registered_project_ids(vault)
     ):
-        return _user_project_changes(project_id)
+        return _user_project_changes(project_id, frontmatter)
     if _is_external_repository(frontmatter):
         source_repository = frontmatter.scalar("source_repository") or _repository_from_url(
             frontmatter.scalar("url")
@@ -192,28 +192,33 @@ def _metadata_changes(
             "resource_type": "tool",
             "ownership": "external",
             "source_repository": source_repository,
-            "related_projects": [],
             "destination": "개발/도구",
             "projects": None,
         }
+        if not frontmatter.has_key("related_projects"):
+            changes["related_projects"] = []
         if frontmatter.has_key("project_id"):
             changes["project_id"] = None
         return changes
     project_id = project_id or registered_project_id_for_label(vault, _note_title(path, text))
     if project_id is None:
         return {}
-    return _user_project_changes(project_id)
+    return _user_project_changes(project_id, frontmatter)
 
 
-def _user_project_changes(project_id: str) -> dict[str, str | list[str] | None]:
-    return {
+def _user_project_changes(
+    project_id: str, frontmatter: FrontmatterLike
+) -> dict[str, str | list[str] | None]:
+    changes: dict[str, str | list[str] | None] = {
         "resource_type": "project_artifact",
         "ownership": "user",
         "project_id": project_id,
-        "related_projects": [],
         "destination": "개발/프로젝트",
         "projects": None,
     }
+    if not frontmatter.has_key("related_projects"):
+        changes["related_projects"] = []
+    return changes
 
 
 def _is_external_repository(frontmatter: FrontmatterLike) -> bool:

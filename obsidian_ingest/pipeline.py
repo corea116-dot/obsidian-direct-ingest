@@ -186,18 +186,26 @@ def process_stable_sources(
             candidate = with_original_content(classification, source, sha256, extraction)
             stage_outcome = stage_valid(config, candidate, sha256)
             match stage_outcome:
-                case StageHeld(reason=reason, decision=decision):
-                    if decision is not None:
-                        _record_routing_decision(config, source, decision, now)
+                case StageHeld(reason=held_reason, decision=decision):
+                    if decision is not None and not _record_routing_decision(
+                        config, source, decision, now
+                    ):
+                        held_reason = "routing-audit-failed"
                     _cleanup_snapshot(snapshot, extracted)
-                    outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, reason, None))
-                    record_held(connection, sha256, reason)
+                    outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, held_reason, None))
+                    record_held(connection, sha256, held_reason)
                     continue
                 case StageReady(
                     staged=staged, destination_dir=destination_dir, decision=decision
                 ):
-                    _record_routing_decision(config, source, decision, now)
-                    pass
+                    if not _record_routing_decision(config, source, decision, now):
+                        staged.unlink(missing_ok=True)
+                        _cleanup_snapshot(snapshot, extracted)
+                        outcomes.append(
+                            ProcessOutcome(source, OutcomeStatus.HELD, "routing-audit-failed", None)
+                        )
+                        record_held(connection, sha256, "routing-audit-failed")
+                        continue
                 case _:
                     assert_never(stage_outcome)
             title = safe_title(candidate.markdown, source.stem)
@@ -267,9 +275,9 @@ def process_stable_sources(
 
 def _record_routing_decision(
     config: IngestConfig, source: Path, decision: RoutingDecision, now: datetime
-) -> None:
+) -> bool:
     if decision.routing_rule == "non-development":
-        return
+        return True
     try:
         target = source.resolve(strict=False).relative_to(config.vault.resolve()).as_posix()
         append_change_event(
@@ -286,8 +294,9 @@ def _record_routing_decision(
                 registry_match=decision.registry_match,
                 routing_rule=decision.routing_rule,
                 requested_destination=decision.requested_destination,
-                final_destination=decision.final_destination or "",
+                final_destination=decision.final_destination or "held",
             ),
         )
     except (AuditPathError, AuditValueError, OSError, ValueError):
-        return
+        return False
+    return True

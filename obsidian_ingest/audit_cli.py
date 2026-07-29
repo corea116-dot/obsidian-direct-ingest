@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import assert_never
@@ -42,6 +43,16 @@ def run_audit_command(arguments: argparse.Namespace) -> int:
                 ),
             )
         case AuditCommand.CHANGE:
+            missing = _missing_routing_fields(arguments)
+            if missing:
+                print(
+                    json.dumps(
+                        {"status": "error", "issue": "route-fields-required", "missing": missing},
+                        ensure_ascii=False,
+                    ),
+                    file=sys.stderr,
+                )
+                return 2
             path = append_change_event(
                 vault,
                 ChangeEvent(
@@ -80,3 +91,15 @@ def run_audit_command(arguments: argparse.Namespace) -> int:
             assert_never(command)
     print(json.dumps({"status": "ok", "log_path": str(path)}, ensure_ascii=False))
     return 0
+
+
+def _missing_routing_fields(arguments: argparse.Namespace) -> list[str]:
+    if arguments.action != "route":
+        return []
+    values = {
+        "registry_match": arguments.registry_match,
+        "routing_rule": arguments.routing_rule,
+        "requested_destination": arguments.requested_destination,
+        "final_destination": arguments.final_destination,
+    }
+    return [name for name, value in values.items() if not value]

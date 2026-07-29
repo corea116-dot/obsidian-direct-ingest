@@ -4,7 +4,10 @@ import json
 from pathlib import Path
 
 from ingest import main
-from obsidian_ingest.development_migration import plan_development_project_migration
+from obsidian_ingest.development_migration import (
+    apply_development_project_migration,
+    plan_development_project_migration,
+)
 
 
 def _write_registry(vault: Path) -> None:
@@ -136,3 +139,37 @@ def test_registered_user_owned_github_project_stays_a_project_artifact(
     assert record.planned_path == "개발/프로젝트/Store Maker.md"
     assert record.metadata_changes["resource_type"] == "project_artifact"
     assert record.metadata_changes["ownership"] == "user"
+
+
+def test_migration_preserves_existing_related_projects(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    _write_registry(vault)
+    project_dir = vault / "개발" / "프로젝트"
+    _write_note(
+        project_dir / "OpenCodex.md",
+        "domain: development\nresource_type: project\nprojects: [opencodex]\n"
+        "related_projects: [store-maker]\nsource_type: repository\n"
+        "url: https://github.com/lidge-jun/opencodex",
+    )
+    _write_note(
+        project_dir / "Store Maker.md",
+        "domain: development\nresource_type: project\nprojects: [Store Maker]\n"
+        "related_projects: [commerce]\nownership: user\nproject_id: store-maker\n"
+        "source_type: repository\nurl: https://github.com/example/store-maker",
+    )
+
+    planned = plan_development_project_migration(vault)
+    records = {record.current_path: record for record in planned.records}
+
+    assert "related_projects" not in records["개발/프로젝트/OpenCodex.md"].metadata_changes
+    assert "related_projects" not in records["개발/프로젝트/Store Maker.md"].metadata_changes
+
+    applied = apply_development_project_migration(vault)
+
+    assert {record.result for record in applied.records} == {"applied"}
+    external_text = (vault / "개발" / "도구" / "OpenCodex.md").read_text(encoding="utf-8")
+    project_text = (vault / "개발" / "프로젝트" / "Store Maker.md").read_text(
+        encoding="utf-8"
+    )
+    assert "related_projects: [store-maker]" in external_text
+    assert "related_projects: [commerce]" in project_text

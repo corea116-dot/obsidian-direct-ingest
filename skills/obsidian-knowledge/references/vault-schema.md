@@ -39,7 +39,7 @@
 - A development project artifact requires all of `resource_type: project_artifact`, `ownership: user`, and a registered `project_id`; only then does the local router select `개발/프로젝트/`.
 - An external development tool requires `resource_type: tool`, `ownership: external`, and `source_repository`; the local router selects `개발/도구/` even when the model requested a project path.
 - `related_projects` never chooses the destination. `projects` is deprecated and invalid.
-- The router records `registry_match`, `routing_rule`, `requested_destination`, `final_destination`, and `reason`; validators reject folder/metadata mismatches.
+- The router records nonempty `registry_match`, `routing_rule`, `requested_destination`, `final_destination`, and `reason`; validators reject folder/metadata mismatches. If this pre-publication audit cannot be appended, the direct-inbox source is held before archive or publication.
 
 ## Bounded maintenance and synthesis
 

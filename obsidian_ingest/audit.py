@@ -135,6 +135,8 @@ def append_access_event(vault: Path, event: AccessEvent) -> Path:
 
 
 def append_change_event(vault: Path, event: ChangeEvent) -> Path:
+    if event.action == "route":
+        _validate_routing_event(event)
     payload: ChangePayload = {
         "event": "note.change",
         "occurred_at": event.occurred_at.isoformat(),
@@ -151,12 +153,24 @@ def append_change_event(vault: Path, event: ChangeEvent) -> Path:
         "retrieval_rank": event.retrieval_rank,
         "state": _summary(event.state, 40),
     }
-    if event.routing_rule:
+    if event.action == "route":
         payload["registry_match"] = event.registry_match is True
         payload["routing_rule"] = _summary(event.routing_rule, 80)
         payload["requested_destination"] = _summary(event.requested_destination, 80)
         payload["final_destination"] = _summary(event.final_destination, 80)
     return _append_event(vault, event.occurred_at, "changes", payload)
+
+
+def _validate_routing_event(event: ChangeEvent) -> None:
+    if (
+        event.registry_match is None
+        or not event.routing_rule
+        or not event.requested_destination
+        or not event.final_destination
+    ):
+        raise AuditValueError(
+            "route events require registry_match, routing_rule, requested_destination, and final_destination"
+        )
 
 
 def append_error_event(vault: Path, event: ErrorEvent) -> Path:

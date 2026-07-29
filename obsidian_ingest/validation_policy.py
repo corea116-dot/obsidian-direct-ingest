@@ -232,9 +232,27 @@ def semantic_issues(
 def _development_semantic_issues(
     frontmatter: FrontmatterLike, vault: Path | None, note_path: Path | None
 ) -> list[tuple[str, str]]:
-    if frontmatter.scalar("domain") != "development":
-        return []
     issues: list[tuple[str, str]] = []
+    domain = frontmatter.scalar("domain")
+    destination = frontmatter.scalar("destination")
+    relative = _published_relative(vault, note_path) if vault is not None else None
+    is_project_path = relative is not None and relative.parent.as_posix() == "개발/프로젝트"
+    if domain != "development":
+        if destination == "개발" or destination.startswith("개발/"):
+            issues.append(
+                (
+                    "semantic.development-destination-domain",
+                    "개발 목적지는 domain: development 노트에만 사용할 수 있습니다.",
+                )
+            )
+        if is_project_path:
+            issues.append(
+                (
+                    "semantic.development-project-domain",
+                    "개발/프로젝트에는 domain: development 노트만 저장할 수 있습니다.",
+                )
+            )
+        return issues
     resource_type = frontmatter.scalar("resource_type")
     ownership = frontmatter.scalar("ownership")
     project_id = frontmatter.scalar("project_id")
@@ -281,7 +299,6 @@ def _development_semantic_issues(
                 "project_id가 사용자 프로젝트 등록부에 없습니다.",
             )
         )
-    relative = _published_relative(vault, note_path)
     if relative is None:
         return issues
     parent = relative.parent.as_posix()

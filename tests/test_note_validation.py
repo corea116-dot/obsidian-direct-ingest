@@ -162,6 +162,19 @@ def test_development_project_path_rejects_external_or_unregistered_metadata(
     assert "semantic.project-id-unregistered" in unregistered_codes
 
 
+def test_non_development_note_cannot_use_a_development_project_path(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    path = vault / "개발" / "프로젝트" / "ai-note.md"
+    ai_note = VALID_AI_NOTE.replace("domain: ai", "domain: ai\ndestination: 개발/프로젝트")
+
+    issue_codes = {
+        issue.code for issue in validate_text(path, ai_note, vault=vault).issues
+    }
+
+    assert "semantic.development-destination-domain" in issue_codes
+    assert "semantic.development-project-domain" in issue_codes
+
+
 def test_legacy_projects_metadata_is_rejected_for_every_knowledge_note() -> None:
     text = VALID_GENERAL_NOTE.replace(
         "resource_type: know-how", "projects: [legacy]\nresource_type: know-how"

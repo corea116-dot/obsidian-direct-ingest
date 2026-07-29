@@ -87,7 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     audit_change.add_argument("--reason", required=True)
     audit_change.add_argument("--before-hash", default="")
     audit_change.add_argument("--after-hash", default="")
-    audit_change.add_argument("--registry-match", choices=("true", "false"), default="")
+    audit_change.add_argument("--registry-match", choices=("true", "false"), default=None)
     audit_change.add_argument("--routing-rule", default="")
     audit_change.add_argument("--requested-destination", default="")
     audit_change.add_argument("--final-destination", default="")
