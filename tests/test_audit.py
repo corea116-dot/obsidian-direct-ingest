@@ -112,6 +112,47 @@ def test_change_and_error_commands_use_separate_detailed_streams(
     assert "private-value" not in json.dumps(error, ensure_ascii=False)
 
 
+def test_routing_change_log_records_registry_decision_fields(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+
+    assert (
+        main(
+            [
+                "audit-change",
+                "--vault",
+                str(vault),
+                "--action",
+                "route",
+                "--target",
+                "수신함/직접 추가/opencodex.md",
+                "--reason",
+                "external-tool-routes-to-development-tools",
+                "--registry-match",
+                "false",
+                "--routing-rule",
+                "external-tool",
+                "--requested-destination",
+                "개발/프로젝트",
+                "--final-destination",
+                "개발/도구",
+            ]
+        )
+        == 0
+    )
+
+    report = json.loads(capsys.readouterr().out)
+    event = json.loads((vault / report["log_path"]).read_text(encoding="utf-8"))
+
+    assert event["registry_match"] is False
+    assert event["routing_rule"] == "external-tool"
+    assert event["requested_destination"] == "개발/프로젝트"
+    assert event["final_destination"] == "개발/도구"
+
+
 def test_cleanup_uses_stream_specific_retention_and_ignores_symlinks(
     tmp_path: Path,
 ) -> None:

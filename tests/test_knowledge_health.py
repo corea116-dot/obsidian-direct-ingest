@@ -28,7 +28,7 @@ def _note(
         "---\n"
         "type: knowledge-resource\n"
         f"domain: {domain}\n"
-        "projects: [direct-ingest]\n"
+        "related_projects: [direct-ingest]\n"
         "keywords: [Obsidian, SQLite]\n"
         f"status: {status}\n"
         "source_verification: verified\n"

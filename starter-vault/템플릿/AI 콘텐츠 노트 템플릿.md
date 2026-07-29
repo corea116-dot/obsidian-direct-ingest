@@ -4,7 +4,7 @@ domain: ai
 category: ""
 topics: []
 work_types: []
-projects: []
+related_projects: []
 keywords: []
 use_when: []
 avoid_when: []

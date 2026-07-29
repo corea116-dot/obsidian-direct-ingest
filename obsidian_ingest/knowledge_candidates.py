@@ -105,7 +105,7 @@ def scan_candidates(
 def _notes(connection: sqlite3.Connection) -> tuple[_HealthNote, ...]:
     rows = connection.execute(
         "SELECT note_path, title, aliases, domain, resource_type, status, source_verification, "
-        "projects, keywords FROM notes_metadata ORDER BY note_path"
+        "related_projects, keywords FROM notes_metadata ORDER BY note_path"
     ).fetchall()
     return tuple(
         _HealthNote(

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
-from typing import Final, TypedDict
+from typing import Final, NotRequired, TypedDict
 
 from obsidian_ingest.launch_agent import (
     DIRECTORY_FLAGS,
@@ -62,6 +62,10 @@ class ChangeEvent:
     indexed: bool = False
     retrieval_rank: int | None = None
     state: str = ""
+    registry_match: bool | None = None
+    routing_rule: str = ""
+    requested_destination: str = ""
+    final_destination: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +108,10 @@ class ChangePayload(TypedDict):
     indexed: bool
     retrieval_rank: int | None
     state: str
+    registry_match: NotRequired[bool]
+    routing_rule: NotRequired[str]
+    requested_destination: NotRequired[str]
+    final_destination: NotRequired[str]
 
 
 class ErrorPayload(TypedDict):
@@ -143,6 +151,11 @@ def append_change_event(vault: Path, event: ChangeEvent) -> Path:
         "retrieval_rank": event.retrieval_rank,
         "state": _summary(event.state, 40),
     }
+    if event.routing_rule:
+        payload["registry_match"] = event.registry_match is True
+        payload["routing_rule"] = _summary(event.routing_rule, 80)
+        payload["requested_destination"] = _summary(event.requested_destination, 80)
+        payload["final_destination"] = _summary(event.final_destination, 80)
     return _append_event(vault, event.occurred_at, "changes", payload)
 
 

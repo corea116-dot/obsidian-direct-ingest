@@ -54,6 +54,9 @@ def _schema() -> str:
                                 "노하우",
                                 "에이전트",
                                 "개발",
+                                "개발/도구",
+                                "개발/프로젝트",
+                                "개발/참고자료",
                                 "사업",
                                 "일반",
                             ]
@@ -97,6 +100,9 @@ For direct-inbox capture, vault-governance is never eligible for automatic publi
 The existing validator requires every required search-card field to be nonempty; optional fields may use `해당 없음` only when the fact is genuinely absent.
 If SOURCE has no external URL, use an internal source_type such as `experience`, `conversation`, `decision`, `task-log`, or `project`; never use `workflow` without an http URL.
 Use AI folders only for AI materials. Use `개발`, `사업`, or `일반` with the general template for ordinary material.
+For development notes, destination is only a requested destination; the local router decides the final path from frontmatter and the user-project registry. Never use the deprecated `projects` property.
+An externally researched GitHub repository, program, library, framework, CLI, SDK, or agent tool must use `resource_type: tool`, `ownership: external`, and `source_repository: owner/repository`; request `개발/도구`, never `개발/프로젝트` or `개발/참고자료`.
+Only an actual user-owned project artifact may request `개발/프로젝트`. It must use `resource_type: project_artifact`, `ownership: user`, and a registered `project_id`. Use `related_projects` only for links; it never selects a folder.
 For a genuinely independent high-confidence new field only, use `분야:<stable-lowercase-slug>` and record its candidate metadata as auto-created. Use low confidence for any ambiguous new field so it remains held.
 
 AI TEMPLATE:

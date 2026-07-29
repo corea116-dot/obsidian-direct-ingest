@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -23,16 +24,17 @@ def main() -> int:
         sys.path.insert(0, str(PROJECT_ROOT))
     from obsidian_ingest.note_validation import validate_text
 
-    if len(sys.argv) != 2:
-        print("사용법: validate_knowledge_note.py /absolute/path/to/note.md", file=sys.stderr)
-        return 2
-    path = Path(sys.argv[1]).expanduser()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--vault", type=Path)
+    parser.add_argument("path", type=Path)
+    arguments = parser.parse_args()
+    path = arguments.path.expanduser()
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as error:
         print(f"ERROR {path}: {error}", file=sys.stderr)
         return 2
-    report = validate_text(path, text)
+    report = validate_text(path, text, arguments.vault)
     if report.is_valid:
         print(f"PASS {path}")
         return 0

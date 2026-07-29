@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from .development_routing import RoutingDecision, resolve_development_routing
 from .errors import CodexRunError
 from .file_safety import (
     destination_directory,
@@ -24,12 +25,15 @@ from .models import (
     IngestConfig,
     OutcomeStatus,
 )
+from .note_validation import parse_frontmatter
 from .storage import delete_pending, pending_promotions, record_processed
 
 if TYPE_CHECKING:
     from .routing import RoutingContext
 
-INGEST_METADATA_KEYS: Final = frozenset({"capture_origin", "destination", "knowledge_role"})
+INGEST_METADATA_KEYS: Final = frozenset(
+    {"capture_origin", "destination", "requested_destination", "knowledge_role"}
+)
 VALIDATOR_ISSUE: Final = re.compile(r"^-\s+([a-z0-9_.-]+):")
 
 
@@ -37,11 +41,13 @@ VALIDATOR_ISSUE: Final = re.compile(r"^-\s+([a-z0-9_.-]+):")
 class StageReady:
     staged: Path
     destination_dir: Path
+    decision: RoutingDecision
 
 
 @dataclass(frozen=True, slots=True)
 class StageHeld:
     reason: str
+    decision: RoutingDecision | None = None
 
 
 StageOutcome = StageReady | StageHeld
@@ -68,24 +74,30 @@ def classify(
 def stage_valid(
     config: IngestConfig, classification: Classification, sha256: str
 ) -> StageOutcome:
-    destination_dir = destination_directory(config, classification.destination)
+    frontmatter, _body, _issues = parse_frontmatter(classification.markdown)
+    decision = resolve_development_routing(config.vault, classification.destination, frontmatter)
+    if decision.final_destination is None:
+        return StageHeld(f"routing:{decision.reason}", decision)
+    destination_dir = destination_directory(config, decision.final_destination)
     if destination_dir is None:
-        return StageHeld("invalid-destination")
+        return StageHeld("invalid-destination", decision)
     if not ensure_safe_directory(config, config.staging_dir):
-        return StageHeld("staging-unavailable")
+        return StageHeld("staging-unavailable", decision)
     try:
         staged = config.staging_dir / f"{sha256}.md"
-        staged.write_text(_with_ingest_metadata(classification), encoding="utf-8")
+        staged.write_text(_with_ingest_metadata(classification, decision), encoding="utf-8")
     except OSError:
-        return StageHeld("staging-write-failed")
+        return StageHeld("staging-write-failed", decision)
     validation_reason = _validation_failure_reason(config, staged)
     if validation_reason is not None:
         staged.unlink(missing_ok=True)
-        return StageHeld(validation_reason)
-    return StageReady(staged, destination_dir)
+        return StageHeld(validation_reason, decision)
+    return StageReady(staged, destination_dir, decision)
 
 
-def _with_ingest_metadata(classification: Classification) -> str:
+def _with_ingest_metadata(
+    classification: Classification, decision: RoutingDecision
+) -> str:
     """Attach non-forgeable capture metadata before the local validator reads the note."""
     lines = classification.markdown.splitlines()
     if not lines or lines[0].strip() != "---":
@@ -100,7 +112,8 @@ def _with_ingest_metadata(classification: Classification) -> str:
     ]
     metadata = (
         f"capture_origin: {CaptureOrigin.DIRECT_INBOX.value}",
-        f"destination: {classification.destination}",
+        f"requested_destination: {decision.requested_destination}",
+        f"destination: {decision.final_destination}",
         f"knowledge_role: {classification.role.value}",
     )
     return "\n".join(("---", *metadata, *frontmatter, "---", *lines[closing + 1 :])) + "\n"
@@ -162,7 +175,14 @@ def _validation_failure_reason(config: IngestConfig, staged: Path) -> str | None
     environment["UV_CACHE_DIR"] = str(config.state_dir / "uv-cache")
     try:
         completed = subprocess.run(
-            ("uv", "run", str(config.validator), str(staged)),
+            (
+                "uv",
+                "run",
+                str(config.validator),
+                "--vault",
+                str(config.vault),
+                str(staged),
+            ),
             check=False,
             capture_output=True,
             env=environment,

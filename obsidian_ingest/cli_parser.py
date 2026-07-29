@@ -63,6 +63,9 @@ def build_parser() -> argparse.ArgumentParser:
     cleanup = subparsers.add_parser("cleanup")
     cleanup.add_argument("--vault", type=Path, required=True)
     cleanup.add_argument("--trash", type=Path, default=DEFAULT_TRASH)
+    migration = subparsers.add_parser("migrate-development-projects")
+    migration.add_argument("--vault", type=Path, required=True)
+    migration.add_argument("--apply", action="store_true")
     audit_access = subparsers.add_parser("audit-access")
     audit_access.add_argument("--vault", type=Path, required=True)
     audit_access.add_argument("--session-id", default="")
@@ -77,13 +80,17 @@ def build_parser() -> argparse.ArgumentParser:
     audit_change.add_argument("--session-id", default="")
     audit_change.add_argument(
         "--action",
-        choices=("create", "update", "merge", "move", "trash", "archive"),
+        choices=("create", "update", "merge", "move", "trash", "archive", "route"),
         required=True,
     )
     audit_change.add_argument("--target", required=True)
     audit_change.add_argument("--reason", required=True)
     audit_change.add_argument("--before-hash", default="")
     audit_change.add_argument("--after-hash", default="")
+    audit_change.add_argument("--registry-match", choices=("true", "false"), default="")
+    audit_change.add_argument("--routing-rule", default="")
+    audit_change.add_argument("--requested-destination", default="")
+    audit_change.add_argument("--final-destination", default="")
     audit_change.add_argument("--result", choices=("success", "held", "failed"), default="success")
     audit_error = subparsers.add_parser("audit-error")
     audit_error.add_argument("--vault", type=Path, required=True)

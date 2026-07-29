@@ -135,9 +135,10 @@ def _upsert_note(connection: sqlite3.Connection, vault: Path, note: IndexedNote)
         if row is None:
             cursor = connection.execute(
                 "INSERT INTO notes_metadata (note_path, mtime_ns, size_bytes, content_hash, "
-                "title, domain, category, resource_type, projects, keywords, use_when, status, "
-                "source_verification, aliases, summary, search_card, headings, body) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "title, domain, category, resource_type, project_id, related_projects, "
+                "source_repository, ownership, keywords, use_when, status, source_verification, "
+                "aliases, summary, search_card, headings, body) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 values,
             )
             if cursor.lastrowid is None:
@@ -150,9 +151,10 @@ def _upsert_note(connection: sqlite3.Connection, vault: Path, note: IndexedNote)
             connection.execute("DELETE FROM note_urls WHERE note_id = ?", (note_id,))
             connection.execute(
                 "UPDATE notes_metadata SET mtime_ns=?, size_bytes=?, content_hash=?, title=?, "
-                "domain=?, category=?, resource_type=?, projects=?, keywords=?, use_when=?, "
-                "status=?, source_verification=?, aliases=?, summary=?, search_card=?, "
-                "headings=?, body=? WHERE note_id=?",
+                "domain=?, category=?, resource_type=?, project_id=?, related_projects=?, "
+                "source_repository=?, ownership=?, keywords=?, use_when=?, status=?, "
+                "source_verification=?, aliases=?, summary=?, search_card=?, headings=?, "
+                "body=? WHERE note_id=?",
                 (*values[1:], note_id),
             )
         connection.execute("DELETE FROM known_urls WHERE note_path = ?", (str(vault / note.note_path),))
@@ -199,8 +201,10 @@ def _delete_note(connection: sqlite3.Connection, vault: Path, relative: str) -> 
 def _note_values(note: IndexedNote) -> tuple[str | int, ...]:
     return (
         note.note_path, note.mtime_ns, note.size_bytes, note.content_hash, note.title, note.domain,
-        note.category, note.resource_type, note.projects, note.keywords, note.use_when, note.status,
-        note.source_verification, note.aliases, note.summary, note.search_card, note.headings, note.body,
+        note.category, note.resource_type, note.project_id, note.related_projects,
+        note.source_repository, note.ownership, note.keywords, note.use_when, note.status,
+        note.source_verification, note.aliases, note.summary, note.search_card, note.headings,
+        note.body,
     )
 
 

@@ -14,7 +14,10 @@ class IndexedNote:
     domain: str
     category: str
     resource_type: str
-    projects: str
+    project_id: str
+    related_projects: str
+    source_repository: str
+    ownership: str
     keywords: str
     use_when: str
     status: str

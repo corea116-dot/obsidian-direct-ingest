@@ -53,6 +53,14 @@ def run_audit_command(arguments: argparse.Namespace) -> int:
                     arguments.before_hash,
                     arguments.after_hash,
                     arguments.result,
+                    registry_match=(
+                        None
+                        if not arguments.registry_match
+                        else arguments.registry_match == "true"
+                    ),
+                    routing_rule=arguments.routing_rule,
+                    requested_destination=arguments.requested_destination,
+                    final_destination=arguments.final_destination,
                 ),
             )
         case AuditCommand.ERROR:

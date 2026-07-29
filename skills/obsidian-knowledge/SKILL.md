@@ -74,7 +74,7 @@ Save only when the user explicitly asks to capture, store, update, or manage Obs
 7. For conversations, preserve durable decisions, constraints, procedures, and exceptions. Do not save a raw transcript.
 8. Never delete, consolidate, or modify a user-authored note. `update-one` may change only its single trusted representative target.
 9. Use `템플릿/AI 콘텐츠 노트 템플릿.md` for AI material and `템플릿/일반 지식 노트 템플릿.md` otherwise.
-10. Keep domain, project, and resource type as separate metadata.
+10. Keep domain, resource type, and project context separate. Use `project_id` only for a registered user project, `related_projects` only for links, and `source_repository` for an external repository identity; never use the deprecated `projects` field.
 11. Include Korean and English retrieval keywords, use conditions, capabilities, input-to-output, verification status, checked content scope, reuse steps, and links to `[[지식 허브]]`.
 12. Use one primary destination from the vault schema. If a new domain is uncertain, save the draft in `수신함/검토 대기/` and ask the user before creating a domain.
 13. Never overwrite an existing note path. Choose a distinct title when a path already exists.
@@ -88,6 +88,23 @@ Save only when the user explicitly asks to capture, store, update, or manage Obs
 16. In the final user response, report the exact vault-relative path and state for every created or updated note (for example, `저장 위치: AI 도구/example.md`). Report the path even when the state is `saved-index-pending` or `held`; do not present only a parent folder. Claim a searchable completed save only for `searchable`; report the concrete issue codes for `saved-index-pending` or `held`.
 
 The direct-save and Raw paths share the same quality contract and the states `searchable`, `saved-index-pending`, and `held`, but not the same authority. Direct saves use `trusted-conversation` and retain bounded `new-save|synthesis-eligible|defer` plus max-one `update-one`. Raw scanner/watcher saves use `direct-inbox`, remain create-or-hold, and cannot merge, update, synthesize, or create vault-governance notes.
+
+## Development routing registry
+
+For a development note, read `<vault>/지식 시스템/사용자 프로젝트 등록부.md` before assigning a project path. It is the sole authority for `개발/프로젝트/`.
+
+1. Treat any model-produced `destination` as `requested_destination`, not as an authority. The local router resolves and records the final path.
+2. Route to `개발/프로젝트/` only when all three conditions hold: `resource_type: project_artifact`, `ownership: user`, and a `project_id` registered in the registry.
+3. Route an externally researched GitHub repository, program, library, framework, CLI, SDK, or agent tool to `개발/도구/` with `resource_type: tool`, `ownership: external`, and `source_repository`. Never send it to `개발/참고자료/` or infer user ownership from a local clone, PRD, TODO, code, or a related project.
+4. `related_projects` is connection metadata only and never selects a folder. Do not emit `projects`.
+5. Keep a tool description separate from a user project's adoption decision: the tool note remains in `개발/도구/`; only the registered user's decision or work record may be a project artifact.
+6. Before changing existing `개발/프로젝트/` notes, create a dry-run report with:
+
+   ```text
+   uv run --script <ingest> migrate-development-projects --vault <vault>
+   ```
+
+   Review `current_path`, `planned_path`, `reason`, and `metadata_changes`; use `--apply` only after that report. Routing audit events must retain `registry_match`, `routing_rule`, `requested_destination`, `final_destination`, and `reason`.
 
 ## Knowledge health check
 

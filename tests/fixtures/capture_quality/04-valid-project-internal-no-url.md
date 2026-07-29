@@ -1,7 +1,10 @@
 ---
 type: knowledge-resource
 domain: development
-resource_type: project
+resource_type: project_artifact
+ownership: user
+project_id: fixture-project
+related_projects: []
 keywords: [프로젝트, 개발, project, handoff]
 use_when: [프로젝트 인수인계를 준비할 때]
 capabilities: [현재 상태를 공유한다]

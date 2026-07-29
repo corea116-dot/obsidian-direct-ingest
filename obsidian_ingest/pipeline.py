@@ -5,7 +5,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import assert_never
 
+from .audit import AuditPathError, AuditValueError, ChangeEvent, append_change_event
 from .candidate_note import with_original_content
+from .development_routing import RoutingDecision
 from .errors import ExtractionError, SourceChangedError
 from .extraction import extract_to_markdown
 from .field_index import ensure_new_field
@@ -184,12 +186,17 @@ def process_stable_sources(
             candidate = with_original_content(classification, source, sha256, extraction)
             stage_outcome = stage_valid(config, candidate, sha256)
             match stage_outcome:
-                case StageHeld(reason=reason):
+                case StageHeld(reason=reason, decision=decision):
+                    if decision is not None:
+                        _record_routing_decision(config, source, decision, now)
                     _cleanup_snapshot(snapshot, extracted)
                     outcomes.append(ProcessOutcome(source, OutcomeStatus.HELD, reason, None))
                     record_held(connection, sha256, reason)
                     continue
-                case StageReady(staged=staged, destination_dir=destination_dir):
+                case StageReady(
+                    staged=staged, destination_dir=destination_dir, decision=decision
+                ):
+                    _record_routing_decision(config, source, decision, now)
                     pass
                 case _:
                     assert_never(stage_outcome)
@@ -214,7 +221,7 @@ def process_stable_sources(
                 source,
                 archive_path,
                 staged,
-                candidate.destination,
+                decision.final_destination or "",
                 title,
                 output_hash,
             )
@@ -245,9 +252,10 @@ def process_stable_sources(
                 record_held(connection, sha256, reason)
                 _cleanup_snapshot(snapshot, extracted)
                 continue
-            if FIELD_DESTINATION.fullmatch(candidate.destination) is not None:
+            final_destination = decision.final_destination or ""
+            if FIELD_DESTINATION.fullmatch(final_destination) is not None:
                 note_link = str(published.relative_to(config.vault).with_suffix(""))
-                ensure_new_field(config, candidate.destination, candidate.markdown, note_link)
+                ensure_new_field(config, final_destination, candidate.markdown, note_link)
             _cleanup_snapshot(snapshot, extracted)
             record_processed(connection, sha256, OutcomeStatus.PROMOTED)
             delete_pending(connection, sha256)
@@ -255,3 +263,31 @@ def process_stable_sources(
             batch_urls.update(urls)
             outcomes.append(ProcessOutcome(source, OutcomeStatus.PROMOTED, str(archived), published))
     return tuple(outcomes)
+
+
+def _record_routing_decision(
+    config: IngestConfig, source: Path, decision: RoutingDecision, now: datetime
+) -> None:
+    if decision.routing_rule == "non-development":
+        return
+    try:
+        target = source.resolve(strict=False).relative_to(config.vault.resolve()).as_posix()
+        append_change_event(
+            config.vault,
+            ChangeEvent(
+                occurred_at=now,
+                session_id="",
+                action="route",
+                target_path=target,
+                reason=decision.reason,
+                before_hash="",
+                after_hash="",
+                result="success" if decision.final_destination else "held",
+                registry_match=decision.registry_match,
+                routing_rule=decision.routing_rule,
+                requested_destination=decision.requested_destination,
+                final_destination=decision.final_destination or "",
+            ),
+        )
+    except (AuditPathError, AuditValueError, OSError, ValueError):
+        return

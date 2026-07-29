@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Protocol
 
+from .development_routing import resolve_development_routing
 from .search_card_quality import core_search_card_issues
 
 
@@ -11,11 +13,15 @@ class FrontmatterLike(Protocol):
 
     def values(self, key: str) -> tuple[str, ...]: ...
 
+    def has_key(self, key: str) -> bool: ...
+
 
 AI_CATEGORIES = frozenset(
     {"ai-tool", "skill", "mcp", "plugin", "know-how", "agent", "topic"}
 )
-GENERAL_TYPES = frozenset({"reference", "know-how", "decision", "task-log", "project"})
+GENERAL_TYPES = frozenset(
+    {"reference", "know-how", "decision", "task-log", "tool", "project_artifact"}
+)
 VERIFICATION_STATES = frozenset({"verified", "partial", "preview-only", "unverified"})
 COVERAGE_STATES = frozenset(
     {"text", "image-ocr", "video-transcript", "video-visual", "thread-complete", "comments"}
@@ -142,13 +148,25 @@ def _reuse(body: str, heading: str) -> list[tuple[str, str]]:
     return [("body.reuse", f"{heading} 섹션이나 완성된 바로 적용할 방법이 필요합니다.")]
 
 
-def semantic_issues(frontmatter: FrontmatterLike) -> tuple[tuple[str, str], ...]:
+def semantic_issues(
+    frontmatter: FrontmatterLike,
+    *,
+    vault: Path | None = None,
+    note_path: Path | None = None,
+) -> tuple[tuple[str, str], ...]:
     destination = frontmatter.scalar("destination")
     origin = frontmatter.scalar("capture_origin")
     role = frontmatter.scalar("knowledge_role")
     resource_type = frontmatter.scalar("resource_type")
     source_type = frontmatter.scalar("source_type")
     issues: list[tuple[str, str]] = []
+    if frontmatter.has_key("projects"):
+        issues.append(
+            (
+                "metadata.projects-deprecated",
+                "projects는 폐기되었습니다. project_id, related_projects, source_repository를 사용하세요.",
+            )
+        )
     if origin and origin not in KNOWN_ORIGINS:
         issues.append(
             ("metadata.capture_origin", "capture_origin 값이 허용된 값이 아닙니다.")
@@ -207,11 +225,114 @@ def semantic_issues(frontmatter: FrontmatterLike) -> tuple[tuple[str, str], ...]
                 "직접 추가 자료는 지식 시스템 목적지에 저장할 수 없습니다.",
             )
         )
+    issues.extend(_development_semantic_issues(frontmatter, vault, note_path))
     return tuple(issues)
 
 
+def _development_semantic_issues(
+    frontmatter: FrontmatterLike, vault: Path | None, note_path: Path | None
+) -> list[tuple[str, str]]:
+    if frontmatter.scalar("domain") != "development":
+        return []
+    issues: list[tuple[str, str]] = []
+    resource_type = frontmatter.scalar("resource_type")
+    ownership = frontmatter.scalar("ownership")
+    project_id = frontmatter.scalar("project_id")
+    source_repository = frontmatter.scalar("source_repository")
+    if resource_type == "project_artifact":
+        if ownership != "user":
+            issues.append(
+                (
+                    "metadata.ownership",
+                    "project_artifact는 ownership: user가 필요합니다.",
+                )
+            )
+        if not project_id:
+            issues.append(
+                (
+                    "metadata.project_id",
+                    "project_artifact는 등록부에 있는 project_id가 필요합니다.",
+                )
+            )
+    if resource_type == "tool":
+        if ownership != "external":
+            issues.append(("metadata.ownership", "tool은 ownership: external이 필요합니다."))
+        if not source_repository:
+            issues.append(
+                (
+                    "metadata.source_repository",
+                    "외부 tool은 source_repository가 필요합니다.",
+                )
+            )
+    if ownership == "external" and resource_type != "tool":
+        issues.append(
+            (
+                "semantic.external-resource-type",
+                "외부 개발 자료는 resource_type: tool이어야 합니다.",
+            )
+        )
+    if vault is None:
+        return issues
+    decision = resolve_development_routing(vault, frontmatter.scalar("destination"), frontmatter)
+    if resource_type == "project_artifact" and project_id and not decision.registry_match:
+        issues.append(
+            (
+                "semantic.project-id-unregistered",
+                "project_id가 사용자 프로젝트 등록부에 없습니다.",
+            )
+        )
+    relative = _published_relative(vault, note_path)
+    if relative is None:
+        return issues
+    parent = relative.parent.as_posix()
+    if parent == "개발/프로젝트":
+        if ownership == "external":
+            issues.append(
+                (
+                    "semantic.external-ownership-project-path",
+                    "ownership: external 노트는 개발/프로젝트에 저장할 수 없습니다.",
+                )
+            )
+        if decision.final_destination != "개발/프로젝트":
+            issues.append(
+                (
+                    "semantic.development-project-path",
+                    "개발/프로젝트에는 등록된 사용자 project_artifact만 저장할 수 있습니다.",
+                )
+            )
+    if (
+        decision.final_destination
+        and relative.parts[:1] == ("개발",)
+        and parent != decision.final_destination
+    ):
+        issues.append(
+            (
+                "semantic.destination-path",
+                "개발 노트의 폴더 의미와 최종 라우팅 목적지가 일치하지 않습니다.",
+            )
+        )
+    return issues
+
+
+def _published_relative(vault: Path, note_path: Path | None) -> Path | None:
+    if note_path is None:
+        return None
+    try:
+        relative = note_path.resolve(strict=False).relative_to(vault.resolve())
+    except (OSError, ValueError):
+        return None
+    if relative.parts[:1] == (".obsidian-ingest",):
+        return None
+    return relative
+
+
 def policy_issues(
-    frontmatter: FrontmatterLike, body: str, full_text: str
+    frontmatter: FrontmatterLike,
+    body: str,
+    full_text: str,
+    *,
+    vault: Path | None = None,
+    note_path: Path | None = None,
 ) -> tuple[tuple[str, str], ...]:
     issues: list[tuple[str, str]] = []
     if any(placeholder in full_text for placeholder in PLACEHOLDERS):
@@ -266,5 +387,5 @@ def policy_issues(
                     "분야 후보 노트에는 [[신규 분야 후보]] 링크가 필요합니다.",
                 )
             )
-    issues.extend(semantic_issues(frontmatter))
+    issues.extend(semantic_issues(frontmatter, vault=vault, note_path=note_path))
     return tuple(issues)

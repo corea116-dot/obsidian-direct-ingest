@@ -12,7 +12,20 @@ from .errors import SourceChangedError
 from .models import IngestConfig
 
 ALLOWED_DESTINATIONS = frozenset(
-    {"AI 도구", "스킬", "MCP", "플러그인", "노하우", "에이전트", "개발", "사업", "일반"}
+    {
+        "AI 도구",
+        "스킬",
+        "MCP",
+        "플러그인",
+        "노하우",
+        "에이전트",
+        "개발",
+        "개발/도구",
+        "개발/프로젝트",
+        "개발/참고자료",
+        "사업",
+        "일반",
+    }
 )
 FIELD_DESTINATION = re.compile(r"^분야:([a-z0-9][a-z0-9-]{1,48})$")
 SourceIdentity = tuple[int, int, int, int]

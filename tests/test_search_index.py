@@ -35,7 +35,7 @@ def _write_note(
 domain: ai
 category: ai-tool
 resource_type: tool
-projects: [vault]
+related_projects: [vault]
 keywords: [Obsidian, 자동화, Codex]
 use_when: [자료를 정리할 때]
 status: {status}

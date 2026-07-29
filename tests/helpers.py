@@ -13,7 +13,7 @@ domain: ai
 category: ai-tool
 topics: [automation]
 work_types: [automation]
-projects: []
+related_projects: []
 keywords: [자동화, AI, automation, Codex]
 use_when: [Markdown 자료를 자동 정리할 때]
 avoid_when: [원문이 없는 경우]

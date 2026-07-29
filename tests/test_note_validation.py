@@ -124,3 +124,49 @@ def test_validator_cli_rejects_an_invalid_note(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 1
+
+
+def test_development_project_path_rejects_external_or_unregistered_metadata(
+    tmp_path: Path,
+) -> None:
+    vault = tmp_path / "vault"
+    registry = vault / "지식 시스템" / "사용자 프로젝트 등록부.md"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(
+        "---\nregistered_project_ids: [store-maker]\n---\n# 사용자 프로젝트 등록부\n",
+        encoding="utf-8",
+    )
+    path = vault / "개발" / "프로젝트" / "external.md"
+    external_tool = (
+        VALID_GENERAL_NOTE.replace("resource_type: know-how", "resource_type: tool")
+        .replace(
+            "resource_type: tool\n",
+            "resource_type: tool\nownership: external\nsource_repository: acme/tool\n",
+        )
+        .replace("source_type: experience", "source_type: repository")
+        .replace("url:\n", "url: https://github.com/acme/tool\n")
+    )
+    unregistered_artifact = VALID_GENERAL_NOTE.replace(
+        "resource_type: know-how",
+        "resource_type: project_artifact\nownership: user\nproject_id: acme-tool",
+    )
+
+    external_codes = {
+        issue.code for issue in validate_text(path, external_tool).issues
+    }
+    unregistered_codes = {
+        issue.code for issue in validate_text(path, unregistered_artifact).issues
+    }
+
+    assert "semantic.external-ownership-project-path" in external_codes
+    assert "semantic.project-id-unregistered" in unregistered_codes
+
+
+def test_legacy_projects_metadata_is_rejected_for_every_knowledge_note() -> None:
+    text = VALID_GENERAL_NOTE.replace(
+        "resource_type: know-how", "projects: [legacy]\nresource_type: know-how"
+    )
+
+    result = validate_text(Path("legacy.md"), text)
+
+    assert "metadata.projects-deprecated" in {issue.code for issue in result.issues}

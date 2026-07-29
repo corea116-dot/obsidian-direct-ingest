@@ -38,6 +38,11 @@ class Frontmatter:
         scalar = self.scalar(key)
         return (scalar,) if scalar else ()
 
+    def has_key(self, key: str) -> bool:
+        return any(name == key for name, _value in self.scalars) or any(
+            name == key for name, _value in self.lists
+        )
+
 
 def _strip_quotes(value: str) -> str:
     stripped = value.strip()
@@ -53,7 +58,7 @@ def _inline_list(value: str) -> list[str]:
     return [_strip_quotes(item) for item in next(csv.reader([inner], skipinitialspace=True))]
 
 
-def _parse_frontmatter(
+def parse_frontmatter(
     text: str,
 ) -> tuple[Frontmatter, str, tuple[ValidationIssue, ...]]:
     lines = text.splitlines()
@@ -117,11 +122,29 @@ def _parse_frontmatter(
     return frontmatter, "\n".join(lines[closing + 1 :]), tuple(issues)
 
 
-def validate_text(path: Path, text: str) -> ValidationReport:
-    frontmatter, body, parse_issues = _parse_frontmatter(text)
+def validate_text(path: Path, text: str, vault: Path | None = None) -> ValidationReport:
+    frontmatter, body, parse_issues = parse_frontmatter(text)
     issues = list(parse_issues)
+    resolved_vault = vault.resolve() if vault is not None else _infer_vault(path)
     issues.extend(
         ValidationIssue(code, message)
-        for code, message in policy_issues(frontmatter, body, text)
+        for code, message in policy_issues(
+            frontmatter, body, text, vault=resolved_vault, note_path=path
+        )
     )
     return ValidationReport(path, tuple(issues))
+
+
+def _infer_vault(path: Path) -> Path | None:
+    try:
+        candidates = (path.resolve(strict=False).parent, *path.resolve(strict=False).parents)
+    except OSError:
+        return None
+    return next(
+        (
+            candidate
+            for candidate in candidates
+            if (candidate / "지식 시스템" / "사용자 프로젝트 등록부.md").is_file()
+        ),
+        None,
+    )

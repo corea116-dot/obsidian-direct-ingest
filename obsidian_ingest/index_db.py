@@ -6,7 +6,7 @@ from typing import Final
 from .errors import IndexUnavailableError
 from .index_models import IndexState
 
-SCHEMA_VERSION: Final = "1"
+SCHEMA_VERSION: Final = "2"
 
 
 def ensure_index_schema(connection: sqlite3.Connection) -> None:
@@ -18,7 +18,8 @@ def ensure_index_schema(connection: sqlite3.Connection) -> None:
         "note_id INTEGER PRIMARY KEY, note_path TEXT NOT NULL UNIQUE, "
         "mtime_ns INTEGER NOT NULL, size_bytes INTEGER NOT NULL, content_hash TEXT NOT NULL, "
         "title TEXT NOT NULL, domain TEXT NOT NULL, category TEXT NOT NULL, "
-        "resource_type TEXT NOT NULL, projects TEXT NOT NULL, keywords TEXT NOT NULL, "
+        "resource_type TEXT NOT NULL, project_id TEXT NOT NULL, related_projects TEXT NOT NULL, "
+        "source_repository TEXT NOT NULL, ownership TEXT NOT NULL, keywords TEXT NOT NULL, "
         "use_when TEXT NOT NULL, status TEXT NOT NULL, source_verification TEXT NOT NULL, "
         "aliases TEXT NOT NULL, summary TEXT NOT NULL, search_card TEXT NOT NULL, "
         "headings TEXT NOT NULL, body TEXT NOT NULL);"
@@ -33,9 +34,26 @@ def ensure_index_schema(connection: sqlite3.Connection) -> None:
     )
     try:
         connection.executescript(schema)
+        _migrate_notes_metadata(connection)
     except sqlite3.DatabaseError as error:
         raise IndexUnavailableError(f"fts-unavailable: {error}") from error
     set_index_state(connection, "schema_version", SCHEMA_VERSION)
+
+
+def _migrate_notes_metadata(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row[1])
+        for row in connection.execute("PRAGMA table_info(notes_metadata)").fetchall()
+    }
+    if "projects" in columns and "related_projects" not in columns:
+        connection.execute("ALTER TABLE notes_metadata RENAME COLUMN projects TO related_projects")
+        columns.remove("projects")
+        columns.add("related_projects")
+    for column in ("project_id", "source_repository", "ownership"):
+        if column not in columns:
+            connection.execute(
+                f"ALTER TABLE notes_metadata ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+            )
 
 
 def index_available(connection: sqlite3.Connection) -> bool:

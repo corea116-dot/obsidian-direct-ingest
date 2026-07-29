@@ -33,6 +33,12 @@ from obsidian_ingest.cli_parser import (
 )
 from obsidian_ingest.cli_payloads import outcome_payload, sync_payload
 from obsidian_ingest.codex import CodexClassifier, CodexConfig
+from obsidian_ingest.development_migration import (
+    apply_development_project_migration,
+    plan_development_project_migration,
+    report_payload,
+    write_migration_report,
+)
 from obsidian_ingest.indexing import check_index, rebuild_index, sync_index
 from obsidian_ingest.knowledge_health import check_knowledge_health, knowledge_health_payload
 from obsidian_ingest.models import CaptureOrigin, IngestConfig
@@ -180,6 +186,34 @@ def _maintain_logs(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _migrate_development_projects(arguments: argparse.Namespace) -> int:
+    config = _config(arguments.vault)
+    now = datetime.now(UTC)
+    with _write_lock(config) as acquired:
+        if not acquired:
+            print(json.dumps({"status": "already_running"}, ensure_ascii=False))
+            return 0
+        report = (
+            apply_development_project_migration(config.vault, now)
+            if arguments.apply
+            else plan_development_project_migration(config.vault)
+        )
+        report_path = write_migration_report(config.vault, report)
+        index = sync_index(config, now) if arguments.apply else None
+    print(
+        json.dumps(
+            {
+                "status": "ok",
+                "report_path": str(report_path),
+                "migration": report_payload(report),
+                "index": sync_payload(index) if index is not None else None,
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     if arguments.command == "scan":
@@ -239,6 +273,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         moved = cleanup_expired(_config(arguments.vault), datetime.now(UTC), arguments.trash)
         print(json.dumps({"trashed": [str(item) for item in moved]}, ensure_ascii=False))
         return 0
+    if arguments.command == "migrate-development-projects":
+        return _migrate_development_projects(arguments)
     if arguments.command in {"audit-access", "audit-change", "audit-error"}:
         return run_audit_command(arguments)
     return _render_plist(arguments)
