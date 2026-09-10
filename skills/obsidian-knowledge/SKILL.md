@@ -54,6 +54,20 @@ uv run --script <ingest> audit-access --vault <vault> --session-id '<task-id>' -
 - Audit streams are monthly JSONL files under `.obsidian-ingest/logs/`, outside the FTS index. The daily job removes expired complete-month files: access after 30 days, errors after 90 days, changes after 365 days.
 - Keep `.obsidian-ingest/` and its `logs/` directory at `0700`, private state and log files at `0600`, and let the daily job rotate each LaunchAgent operational log above 5 MiB while retaining three archives. `maintain-logs` performs the same deterministic local maintenance on demand without an LLM or a Markdown scan.
 
+## Mandatory knowledge-system change record
+
+Treat a change as a knowledge-system change only when it alters vault-wide structure, policy, or operating rules, including hubs, folders, routing, retrieval, capture, synthesis, quality gates, audit policy, or the way Codex operates this knowledge system. Ordinary resource-note creation, content edits, metadata repair, individual moves, indexing, and postflight results are not knowledge-system changes.
+
+For every supported knowledge-system change performed through this skill:
+
+1. Before editing, read `지식 시스템/Obsidian 지식 시스템 설계 및 운영 결정.md`, `지식 시스템/지식 시스템 변경 기록.md`, and each current policy document affected by the proposed change.
+2. In the same task, update the current canonical policy or decision document and append one dated entry to `지식 시스템/지식 시스템 변경 기록.md`. The entry must state the reason, decision, changed documents or structures, preserved boundaries, and verification result.
+3. Do not create a separate summary note when the existing design decision and change record are the representative targets. Do not add ordinary resource-note activity to the human-readable change record; `audit-change` remains the mechanical trace for those operations.
+4. Re-read every changed system document, synchronize the index once, and confirm a bounded `--include-system` search rediscovers both the current policy and its change record. A knowledge-system change is incomplete until this succeeds.
+5. If the change record cannot be updated or rediscovered, stop and report the system change as partial with the exact affected paths and issue. Never claim the policy change is complete.
+
+This gate automates recording for changes performed through the supported `obsidian-knowledge` workflow. It does not claim to detect edits made manually or by unrelated applications outside the skill.
+
 ## Save reusable knowledge
 
 Save only when the user explicitly asks to capture, store, update, or manage Obsidian knowledge.
