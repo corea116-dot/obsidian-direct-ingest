@@ -72,6 +72,8 @@ This gate automates recording for changes performed through the supported `obsid
 
 Save only when the user explicitly asks to capture, store, update, or manage Obsidian knowledge.
 
+Before choosing a destination, category, or resource type, read the current configured `<vault>/지식 시스템/폴더 및 분류 규칙.md` and apply its `저장 전 분류 확인` procedure. It is the sole category authority; hubs, the project registry, schema references, old notes, and memory are not substitutes. Reuse the read within the same save task unless the policy changes. If unreadable, report the blocker without guessing. Keep the short purpose/evidence/destination rationale required there. A clear, explicitly requested single save needs no extra approval; preserve batch selection, ambiguity questions, synthesis permissions, and quality gates.
+
 1. For an explicit save request, use the bounded routing search before choosing a destination:
 
    ```text
@@ -90,7 +92,7 @@ Save only when the user explicitly asks to capture, store, update, or manage Obs
 9. Use `템플릿/AI 콘텐츠 노트 템플릿.md` for AI material and `템플릿/일반 지식 노트 템플릿.md` otherwise.
 10. Keep domain, resource type, and project context separate. Use `project_id` only for a registered user project, `related_projects` only for links, and `source_repository` for an external repository identity; never use the deprecated `projects` field.
 11. Include Korean and English retrieval keywords, use conditions, capabilities, input-to-output, verification status, checked content scope, reuse steps, and links to `[[지식 허브]]`.
-12. Use one primary destination from the vault schema. If a new domain is uncertain, save the draft in `수신함/검토 대기/` and ask the user before creating a domain.
+12. Use one primary destination from the current canonical classification policy. Use the schema reference only for metadata and implementation constraints; follow the canonical policy for uncertain or new-domain classification.
 13. Never overwrite an existing note path. Choose a distinct title when a path already exists.
 14. Run the canonical quality, path-scoped index, and rediscovery postflight:
 
@@ -109,9 +111,9 @@ For a development note, read `<vault>/지식 시스템/사용자 프로젝트 �
 
 1. Treat any model-produced `destination` as `requested_destination`, not as an authority. The local router resolves and records the final path.
 2. Route to `개발/프로젝트/` only when all three conditions hold: `resource_type: project_artifact`, `ownership: user`, and a `project_id` registered in the registry.
-3. Route an externally researched GitHub repository, program, library, framework, CLI, SDK, or agent tool to `개발/도구/` with `resource_type: tool`, `ownership: external`, and `source_repository`. Never send it to `개발/참고자료/` or infer user ownership from a local clone, PRD, TODO, code, or a related project.
+3. Apply development-tool metadata (`resource_type: tool`, `ownership: external`, `source_repository`) only after the canonical policy identifies the note as an external development tool. GitHub origin alone never selects a category. Do not infer user ownership from a local clone, PRD, TODO, code, or a related project.
 4. `related_projects` is connection metadata only and never selects a folder. Do not emit `projects`.
-5. Keep a tool description separate from a user project's adoption decision: the tool note remains in `개발/도구/`; only the registered user's decision or work record may be a project artifact.
+5. Keep an external resource description in its canonical purpose-based category, separate from a user project's adoption decision; only the registered user's decision or work record may be a project artifact.
 6. Before changing existing `개발/프로젝트/` notes, create a dry-run report with:
 
    ```text
@@ -140,4 +142,4 @@ It runs on day 1 at 21:15 under its own label and logs; the existing daily 21:00
 
 For source material that should be classified by the local Codex pipeline, place a copy in `수신함/직접 추가/`. The scanner uses `capture_origin: direct-inbox`, creates a new note or holds the source, and never merges, updates, synthesizes, or creates a vault-governance note. Its canonical postflight reports `searchable`, `saved-index-pending`, or `held`. It archives the source locally after promotion and never cleans old archives unless the user explicitly passes `--cleanup-expired` or runs `cleanup`.
 
-Read [vault-schema.md](references/vault-schema.md) when choosing metadata, destinations, or new-domain handling.
+Read [vault-schema.md](references/vault-schema.md) for metadata and implementation constraints. Read the current vault classification policy for destinations and new-domain decisions.

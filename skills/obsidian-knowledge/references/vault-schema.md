@@ -2,21 +2,7 @@
 
 ## Primary destinations
 
-| Destination | Use |
-| --- | --- |
-| `AI 도구/` | AI products and services |
-| `스킬/` | Installable or reusable agent skills |
-| `MCP/` | Model Context Protocol servers and integrations |
-| `플러그인/` | App or platform plugins |
-| `노하우/` | Repeatable procedures |
-| `에이전트/` | Agent systems and orchestration |
-| `개발/` | General software development knowledge |
-| `개발/도구/` | External GitHub repositories, programs, libraries, frameworks, CLIs, SDKs, and agent tools |
-| `개발/프로젝트/` | Actual user-owned project artifacts authorized by the project registry |
-| `개발/참고자료/` | Development reference material that is neither an external tool nor a project artifact |
-| `사업/` | Business knowledge |
-| `일반/` | Material that fits no registered domain |
-| `지식 시스템/` | Trusted vault-governance decisions only |
+Read the configured vault's current `지식 시스템/폴더 및 분류 규칙.md` before choosing a destination, category, or resource type. It is the sole category authority; apply its `저장 전 분류 확인` procedure. This reference documents metadata and implementation constraints, not a separate taxonomy. GitHub origin alone never selects a folder.
 
 ## Required retrieval metadata
 
@@ -37,7 +23,7 @@
 
 - `지식 시스템/사용자 프로젝트 등록부.md` is the sole authority for a development `project_id`.
 - A development project artifact requires all of `resource_type: project_artifact`, `ownership: user`, and a registered `project_id`; only then does the local router select `개발/프로젝트/`.
-- An external development tool requires `resource_type: tool`, `ownership: external`, and `source_repository`; the local router selects `개발/도구/` even when the model requested a project path.
+- Only after the canonical policy identifies an external development tool, use `resource_type: tool`, `ownership: external`, and `source_repository`; the local router then selects `개발/도구/` even when the model requested a project path. Source metadata alone does not establish the note's category.
 - `related_projects` never chooses the destination. `projects` is deprecated and invalid.
 - The router records nonempty `registry_match`, `routing_rule`, `requested_destination`, `final_destination`, and `reason`; validators reject folder/metadata mismatches. If this pre-publication audit cannot be appended, the direct-inbox source is held before archive or publication.
 
@@ -51,9 +37,7 @@
 
 ## New domains
 
-Create a domain only when it is a stable, independent work area with a clear boundary and recurring reuse value. A product name, platform, source format, one project, or narrow topic is not a domain.
-
-When confidence is medium or low, keep the note in `수신함/검토 대기/`, set candidate metadata, link `[[신규 분야 후보]]`, and ask whether to create, merge, or defer the domain.
+Use the current canonical classification policy's new-domain procedure and candidate registry. Do not maintain a separate domain decision rule in this schema reference.
 
 ## Safety
 
